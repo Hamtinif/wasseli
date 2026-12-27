@@ -147,7 +147,7 @@ export default function DigitalQuotationPage() {
         </div>
       )}
 
-      <div className="grid-2" style={{ gridTemplateColumns: "1.2fr 0.8fr", alignItems: "start" }}>
+      <div className="split-layout">
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div className="card">
             <h2 className="card-title" style={{ marginBottom: 12 }}>

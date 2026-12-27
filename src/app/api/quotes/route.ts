@@ -5,27 +5,22 @@ import { InventoryItem, Quotation, ShipmentCategory } from "@/lib/types";
 export async function POST(req: NextRequest) {
   const body = await req.json();
 
-  const items: InventoryItem[] = Array.isArray(body.items) && body.items.length > 0
-    ? body.items
-    : [
-        {
-          id: "auto-1",
-          room: "Miscellaneous",
-          nameAr: "كراتين شحن قياسية",
-          nameEn: "Standard shipping cartons",
-          quantity: 4,
-          volumeM3: 0.6,
-        },
-      ];
+  // Never invent fake items if the customer submitted 0 structured items (e.g. photo/voice-only inquiry)
+  const items: InventoryItem[] = Array.isArray(body.items) ? body.items : [];
 
   const totalVolumeM3 = Number(
-    items.reduce((sum, item) => sum + Number(item.volumeM3 || 0.25) * Number(item.quantity || 1), 0).toFixed(2)
+    items
+      .reduce((sum, item) => sum + Number(item.volumeM3 || 0) * Number(item.quantity || 1), 0)
+      .toFixed(2)
   );
-  const needsDismantle = items.some((i) => i.dismantleRequired);
-  const transportationAed = Math.max(450, Math.round(totalVolumeM3 * 265));
-  const packingAed = body.includePacking !== false ? Math.max(150, Math.round(totalVolumeM3 * 60)) : 0;
+
+  const hasItems = items.length > 0 && totalVolumeM3 > 0;
+  const needsDismantle = hasItems && items.some((i) => i.dismantleRequired);
+
+  const transportationAed = hasItems ? Math.max(250, Math.round(totalVolumeM3 * 265)) : 0;
+  const packingAed = hasItems && body.includePacking !== false ? Math.max(100, Math.round(totalVolumeM3 * 60)) : 0;
   const dismantlingAed = needsDismantle ? 200 : 0;
-  const jordanDeliveryAed = body.destinationCity === "Amman" ? 300 : 380;
+  const jordanDeliveryAed = hasItems ? (body.destinationCity === "Amman" ? 250 : 320) : 0;
   const totalAed = transportationAed + packingAed + dismantlingAed + jordanDeliveryAed;
   const totalJod = Math.round(totalAed * 0.193);
 
@@ -54,7 +49,7 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
       category: (body.category || "individual_furniture") as ShipmentCategory,
       originEmirate: body.originEmirate || "Dubai",
-      pickupAddress: body.pickupAddress || "Dubai Marina",
+      pickupAddress: body.pickupAddress || "Dubai",
       destinationCity: body.destinationCity || "Amman",
       preferredDate: body.preferredDate || "2027-01-03",
       senderName: body.senderName || "عميل وصلّي / Wasseli Customer",
@@ -62,7 +57,7 @@ export async function POST(req: NextRequest) {
       recipientName: body.recipientName || body.senderName || "المستلم في الأردن",
       recipientPhone: body.recipientPhone || "+962790000000",
       deliveryAddress: body.deliveryAddress || "",
-      submissionMethods: Array.isArray(body.submissionMethods) ? body.submissionMethods : ["manual"],
+      submissionMethods: Array.isArray(body.submissionMethods) ? body.submissionMethods : ["custom_items"],
       items,
       totalVolumeM3,
       aiQuestions,
@@ -76,7 +71,7 @@ export async function POST(req: NextRequest) {
       },
       validUntil: "2027-01-10",
       estimatedWindow: `5–7 أيام عمل (${body.originEmirate || "Dubai"} ← ${body.destinationCity || "Amman"})`,
-      status: "sent",
+      status: hasItems ? "sent" : "pending_review",
       notes: body.notes || "",
     };
 
@@ -86,9 +81,15 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
       recipientPhone: quote.senderPhone,
       recipientName: quote.senderName,
-      eventAr: `إرسال رابط عرض السعر الرقمي ${quote.id}`,
-      eventEn: `Sent digital quotation link ${quote.id}`,
-      messagePreview: `مرحباً ${quote.senderName}، عرض السعر المبدئي لشحنتك (${quote.totalVolumeM3} m³) جاهز بقيمة ${quote.pricing.totalAed} درهم إماراتي.`,
+      eventAr: hasItems
+        ? `إرسال رابط عرض السعر الرقمي ${quote.id}`
+        : `استلام طلب تسعير بالصور/الصوت ${quote.id}`,
+      eventEn: hasItems
+        ? `Sent digital quotation link ${quote.id}`
+        : `Received media/voice quote request ${quote.id}`,
+      messagePreview: hasItems
+        ? `مرحباً ${quote.senderName}، عرض السعر المبدئي لشحنتك (${quote.totalVolumeM3} m³) جاهز بقيمة ${quote.pricing.totalAed} درهم إماراتي.`
+        : `مرحباً ${quote.senderName}، استلمنا صورك/تسجيلك الصوتي لطلب ${quote.id} وسيصلك عرض السعر النهائي خلال دقائق.`,
     });
     return quote;
   });
