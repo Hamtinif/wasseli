@@ -1,0 +1,17 @@
+{
+  "name": "Wasseli — وصلّي من أربيلا",
+  "short_name": "Wasseli وصلّي",
+  "description": "UAE–Jordan Cross-Border Consolidated Freight & Digital Logistics OS — powered by Arabella",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F4EE",
+  "theme_color": "#102030",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,36 +1,18 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# وصلّي من أربيلا | Wasseli — Powered by Arabella
 
-## Getting Started
+**UAE–Jordan Cross-Border Consolidated Freight & Digital Logistics Operating System**
 
-First, run the development server:
+Mobile-first, bilingual (**Arabic RTL & English LTR**), web-based logistics platform connecting 7 operational portals on one shared shipment record.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Live Portals
+- **`/`** — Careem-style Customer Homepage (4 primary actions: Get Quote, Track, Schedule Pickup, Send to Warehouse)
+- **`/quote` & `/quote/[id]`** — 3-Step AI Quotation Assistant, 8-room household walkthrough, AED/JOD digital quote & instant shipment creation
+- **`/track` & `/track/[ref]`** — 11-milestone tracking, Parent-Child pre-dismantle furniture photos, and automated Jordan GPS delivery confirmation
+- **`/packing`** — Packing Partner Portal (11-step checklist, pre-dismantle furniture hierarchy, extra-charge digital approval, printable thermal QR labels)
+- **`/intake`** — 2-Minute Walk-In Counter Intake + Retailer Delivery Audit (Home Centre, 2XL, IKEA expected vs. received discrepancy alerts)
+- **`/warehouse`** — UAE & Jordan WMS 6-Button Mobile Scanner, QR Zone Map, Truck Capacity Consolidation, Printable Auto-Manifest, and Customs Broker Vault
+- **`/driver`** — Jordan Last-Mile Driver App (zone stops, scan handover, original furniture photos, PIN/signature POD & JOD COD)
+- **`/owner`** — Executive Owner Dashboard, Per-Shipment Profitability Ledger, Driver Cash vs. Customer Receivable Reconciliation, WhatsApp Log, and Arabic/English Owner AI Assistant
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Production Database
+Run [`supabase/migrations/001_wasseli_schema.sql`](supabase/migrations/001_wasseli_schema.sql) in Supabase PostgreSQL to provision the multi-tenant production schema with Row Level Security.
