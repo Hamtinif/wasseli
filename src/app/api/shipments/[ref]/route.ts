@@ -6,7 +6,7 @@ export async function GET(
   context: { params: Promise<{ ref: string }> }
 ) {
   const { ref } = await context.params;
-  const db = readDb();
+  const db = await readDb();
   const q = ref.trim().toLowerCase();
   const shipment = db.shipments.find(
     (s) =>
@@ -28,7 +28,7 @@ export async function PATCH(
   const { ref } = await context.params;
   const body = await req.json();
 
-  const updated = mutateDb((db) => {
+  const updated = await mutateDb((db) => {
     const shipment = db.shipments.find(
       (s) => s.ref.toLowerCase() === ref.toLowerCase() || s.shortNo === ref
     );

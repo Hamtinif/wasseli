@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     questionEn: "Is a service elevator available at the UAE pickup location?",
   });
 
-  const created = mutateDb((db) => {
+  const created = await mutateDb((db) => {
     const seq = db.nextQuoteSeq++;
     const quote: Quotation = {
       id: `QT-${String(seq).padStart(4, "0")}`,

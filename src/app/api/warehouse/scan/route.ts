@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const issueType = String(body.issueType || "damaged") as "damaged" | "missing" | "unverified";
   const workerName = String(body.workerName || "Youssef (WMS)");
 
-  const outcome = mutateDb((db) => {
+  const outcome = await mutateDb((db) => {
     // Locate package across all shipments
     for (const shipment of db.shipments) {
       const pkg = shipment.packages.find((p) => p.id.toUpperCase() === packageId);

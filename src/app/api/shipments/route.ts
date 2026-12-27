@@ -6,7 +6,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const mode = body.mode as "office_dropoff" | "retailer_delivery";
 
-  const created = mutateDb((db) => {
+  const created = await mutateDb((db) => {
     const seq = db.nextShipmentSeq++;
     const shortNo = String(seq);
     const ref = `AE-JO-${String(seq).padStart(7, "0")}`;

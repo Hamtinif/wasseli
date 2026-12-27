@@ -7,7 +7,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const db = readDb();
+  const db = await readDb();
   const quote = db.quotes.find((q) => q.id.toLowerCase() === id.toLowerCase());
   if (!quote) {
     return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
@@ -23,7 +23,7 @@ export async function PATCH(
   const body = await req.json();
   const action = body.action as "accept" | "reject" | "request_changes" | undefined;
 
-  const result = mutateDb((db) => {
+  const result = await mutateDb((db) => {
     const quote = db.quotes.find((q) => q.id.toLowerCase() === id.toLowerCase());
     if (!quote) return null;
 

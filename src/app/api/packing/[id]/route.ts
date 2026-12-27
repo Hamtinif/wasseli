@@ -8,7 +8,7 @@ export async function PATCH(
   const { id } = await context.params;
   const body = await req.json();
 
-  const updated = mutateDb((db) => {
+  const updated = await mutateDb((db) => {
     const job = db.packingJobs.find((j) => j.id === id);
     if (!job) return null;
 

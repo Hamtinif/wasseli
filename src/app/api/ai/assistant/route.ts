@@ -5,7 +5,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const question = String(body.question || "").trim();
   const q = question.toLowerCase();
-  const db = readDb();
+  const db = await readDb();
 
   // Grounded live queries against the actual operational database
   if (

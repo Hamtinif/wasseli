@@ -8,7 +8,7 @@ export async function PATCH(
   const { id } = await context.params;
   const body = await req.json();
 
-  const updated = mutateDb((db) => {
+  const updated = await mutateDb((db) => {
     const stop = db.driverStops.find((s) => s.id === id);
     if (!stop) return null;
 

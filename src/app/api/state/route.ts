@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readDb } from "@/lib/store";
 
 export async function GET() {
-  const db = readDb();
+  const db = await readDb();
 
   // Compute live owner KPIs directly from database records
   const shipmentRevenue = db.shipments.reduce(
