@@ -42,17 +42,17 @@ function normalizeArabicDigits(input: string): string {
 }
 
 function extractQuantityNear(text: string, keyword: string): number {
-  // Check dual Arabic forms like كنبتين / شنطتين / سريرين / كرتونين
-  if (/(تين|ين)$/.test(keyword)) return 2;
-
   const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // Number before keyword: "6 chairs", "10 كراتين", "3 boxes"
+  // Number before keyword: "6 chairs", "8 كراتين", "3 boxes"
   const before = text.match(new RegExp(`(\\d+)\\s*(?:x|×)?\\s*${escaped}`, "i"));
   if (before) return Math.min(99, Math.max(1, parseInt(before[1], 10)));
 
   // Number after keyword: "كراتين 10", "boxes 5"
   const after = text.match(new RegExp(`${escaped}\\s*(?::|x|×)?\\s*(\\d+)`, "i"));
   if (after) return Math.min(99, Math.max(1, parseInt(after[1], 10)));
+
+  // True dual Arabic forms (exclude plural "كراتين")
+  if (keyword !== "كراتين" && /(تين|ين)$/.test(keyword)) return 2;
 
   // Arabic word quantities before keyword
   const wordQty: [RegExp, number][] = [
