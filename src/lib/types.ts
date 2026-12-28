@@ -31,6 +31,9 @@ export interface InventoryItem {
   nameAr: string;
   nameEn: string;
   quantity: number;
+  lengthCm?: number;
+  widthCm?: number;
+  heightCm?: number;
   volumeM3: number;
   dismantleRequired?: boolean;
   fragile?: boolean;
@@ -293,6 +296,21 @@ export interface WhatsAppLog {
   messagePreview: string;
 }
 
+export interface InspectionBooking {
+  id: string;
+  createdAt: string;
+  mode: "video_call" | "home_visit";
+  date: string; // YYYY-MM-DD
+  timeSlot: string; // e.g. "10:00 AM"
+  emirate: string;
+  area: string;
+  customerName: string;
+  customerPhone: string;
+  notes?: string;
+  status: "confirmed" | "completed" | "cancelled";
+  externalSyncStatus?: "not_configured" | "synced" | "failed";
+}
+
 export interface WasseliDatabase {
   nextShipmentSeq: number;
   nextQuoteSeq: number;
@@ -305,4 +323,6 @@ export interface WasseliDatabase {
   driverReconciliations: DriverReconciliation[];
   warehouseZones: WarehouseZone[];
   whatsappLogs: WhatsAppLog[];
+  inspections?: InspectionBooking[];
+  scheduleWebhookUrl?: string;
 }

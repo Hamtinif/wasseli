@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   BarChart3,
+  Calendar,
   MessageCircle,
   Send,
   Sparkles,
@@ -14,6 +14,7 @@ import {
 import { useLang } from "@/lib/i18n";
 import {
   DriverReconciliation,
+  InspectionBooking,
   PackingJob,
   Quotation,
   Shipment,
@@ -57,6 +58,9 @@ export default function OwnerDashboardPage() {
   const [recons, setRecons] = useState<DriverReconciliation[]>([]);
   const [packingJobs, setPackingJobs] = useState<PackingJob[]>([]);
   const [waLogs, setWaLogs] = useState<WhatsAppLog[]>([]);
+  const [inspections, setInspections] = useState<InspectionBooking[]>([]);
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookSaved, setWebhookSaved] = useState(false);
 
   const [aiQuestion, setAiQuestion] = useState("");
   const [aiReply, setAiReply] = useState<AiReply | null>(null);
@@ -72,6 +76,19 @@ export default function OwnerDashboardPage() {
     setRecons(data.driverReconciliations || []);
     setPackingJobs(data.packingJobs || []);
     setWaLogs(data.whatsappLogs || []);
+    setInspections(data.inspections || []);
+    setWebhookUrl(data.scheduleWebhookUrl || "");
+  };
+
+  const saveWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await fetch("/api/inspections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_webhook", scheduleWebhookUrl: webhookUrl }),
+    });
+    setWebhookSaved(true);
+    setTimeout(() => setWebhookSaved(false), 3000);
   };
 
   useEffect(() => {
@@ -457,6 +474,51 @@ export default function OwnerDashboardPage() {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Scheduled Video Surveys & Home Inspections + External Calendar API Webhook */}
+      <div className="card" style={{ marginTop: 24 }}>
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
+          <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Calendar size={18} color="var(--brand-teal)" />
+            {t("مواعيد المعاينة المحجوزة وربط API التقويم", "Booked Inspections & External Schedule API Webhook")}
+          </h2>
+          <span className="badge badge-teal mono">{inspections.length} {t("مواعيد", "booked")}</span>
+        </div>
+
+        <form onSubmit={saveWebhook} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+          <input
+            className="input mono"
+            style={{ flex: "1 1 280px" }}
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+            placeholder="https://api.cal.com/... or https://hook.eu2.make.com/... (Optional Schedule API Webhook)"
+          />
+          <button type="submit" className="btn btn-dark btn-sm">
+            {webhookSaved ? t("تم حفظ الربط ✓", "Webhook Saved ✓") : t("ربط جدول المواعيد بالـ API", "Save Schedule API URL")}
+          </button>
+        </form>
+
+        {inspections.length === 0 ? (
+          <div className="card-subtle" style={{ fontSize: "0.86rem", color: "var(--ink-secondary)" }}>
+            {t("لا توجد مواعيد معاينة محجوزة حتى الآن — أي موعد يحجزه العميل من صفحة عرض السعر يظهر هنا فوراً ويُرسل للـ API.", "No inspections booked yet — appointments booked from /quote appear here instantly and sync to your Schedule API.")}
+          </div>
+        ) : (
+          <div className="grid-2" style={{ gap: 10 }}>
+            {inspections.map((ins) => (
+              <div key={ins.id} className="card-subtle">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontWeight: 700 }}>{ins.id} • {ins.date} {ins.timeSlot}</span>
+                  <span className={`badge ${ins.mode === "video_call" ? "badge-teal" : "badge-copper"}`}>
+                    {ins.mode === "video_call" ? t("مكالمة فيديو", "Video Call") : t("زيارة منزلية", "Home Visit")}
+                  </span>
+                </div>
+                <div style={{ fontWeight: 600, marginTop: 4 }}>{ins.customerName} — <span className="mono">{ins.customerPhone}</span></div>
+                <div style={{ fontSize: "0.82rem", color: "var(--ink-secondary)" }}>{ins.emirate} {ins.area} {ins.notes ? `• ${ins.notes}` : ""}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,13 +1,21 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
   Camera,
   Check,
-  FileText,
+  CheckCircle2,
+  Clock,
+  Download,
+  Home,
+  Loader2,
   Mic,
   Plus,
+  Ruler,
   Sparkles,
   Square,
   Trash2,
@@ -15,106 +23,55 @@ import {
   X,
 } from "lucide-react";
 import { useLang } from "@/lib/i18n";
-import { InventoryItem, ShipmentCategory } from "@/lib/types";
+import { InspectionBooking, InventoryItem, ShipmentCategory } from "@/lib/types";
 
-const CATEGORIES: { id: ShipmentCategory; emoji: string; ar: string; en: string }[] = [
-  { id: "boxes", emoji: "📦", ar: "كراتين وصناديق", en: "Boxes & cartons" },
-  { id: "suitcases", emoji: "🧳", ar: "حقائب وأغراض شخصية", en: "Suitcases & personal belongings" },
-  { id: "individual_furniture", emoji: "🛋️", ar: "قطع أثاث مفردة", en: "Individual furniture" },
-  { id: "entire_household", emoji: "🏠", ar: "أثاث منزل كامل", en: "Entire household" },
-  { id: "appliances", emoji: "📺", ar: "أجهزة كهربائية", en: "Electrical appliances" },
-  { id: "retail_purchases", emoji: "🛒", ar: "مشتريات جديدة من المتاجر", en: "New retail purchases" },
-  { id: "commercial", emoji: "🚚", ar: "شحنات تجارية", en: "Commercial shipments" },
-  { id: "other", emoji: "➕", ar: "أخرى", en: "Other" },
+type FlowStage =
+  | "choose"
+  | "ai_capture"
+  | "ai_processing"
+  | "ai_confirm"
+  | "ai_route"
+  | "inspector_book"
+  | "inspector_done";
+
+type ReferenceKey = "a4_paper" | "water_bottle" | "bank_card" | "pen" | "none";
+
+const REFERENCE_OPTIONS: { key: ReferenceKey; emoji: string; ar: string; en: string; dimsAr: string; dimsEn: string }[] = [
+  { key: "a4_paper", emoji: "📄", ar: "ورقة A4", en: "A4 Paper", dimsAr: "29.7 × 21 سم", dimsEn: "29.7 × 21 cm" },
+  { key: "water_bottle", emoji: "🧴", ar: "قنينة ماء 500 مل", en: "500ml Water Bottle", dimsAr: "ارتفاع 21 سم", dimsEn: "21 cm tall" },
+  { key: "bank_card", emoji: "💳", ar: "كرت / بطاقة قياسية", en: "Standard Card", dimsAr: "8.5 × 5.4 سم", dimsEn: "8.5 × 5.4 cm" },
+  { key: "pen", emoji: "🖊️", ar: "قلم قياسي", en: "Standard Pen", dimsAr: "طول 14 سم", dimsEn: "14 cm long" },
+  { key: "none", emoji: "✨", ar: "بدون مرجع", en: "No Reference", dimsAr: "تقدير قياسي", dimsEn: "Standard scale" },
 ];
 
-const SIZE_PRESETS = [
-  { id: "small", ar: "صغير (كرتون / حقيبة • 0.15 م³)", en: "Small (Box / Bag • 0.15 m³)", volumeM3: 0.15 },
-  { id: "medium", ar: "متوسط (طاولة / كرسي / شاشة • 0.45 م³)", en: "Medium (Table / Chair / TV • 0.45 m³)", volumeM3: 0.45 },
-  { id: "large", ar: "كبير (ثلاجة / غسالة / سرير • 1.2 م³)", en: "Large (Fridge / Bed • 1.2 m³)", volumeM3: 1.2 },
-  { id: "xl", ar: "كبير جداً (كنبة ثلاثية / خزانة • 2.1 م³)", en: "Extra Large (3-Seat Sofa / Wardrobe • 2.1 m³)", volumeM3: 2.1 },
+const QUICK_ROOM_CHIPS = [
+  { nameAr: "كنبة ثلاثية", nameEn: "Three-seater sofa", room: "Living room", lengthCm: 220, widthCm: 95, heightCm: 90, volumeM3: 1.88 },
+  { nameAr: "طاولة سفرة", nameEn: "Dining table", room: "Dining room", lengthCm: 180, widthCm: 95, heightCm: 76, volumeM3: 0.85, dismantleRequired: true },
+  { nameAr: "كرسي سفرة", nameEn: "Dining chair", room: "Dining room", lengthCm: 48, widthCm: 50, heightCm: 88, volumeM3: 0.21 },
+  { nameAr: "سرير كينج مع فرشة", nameEn: "King bed & mattress", room: "Master bedroom", lengthCm: 200, widthCm: 180, heightCm: 45, volumeM3: 1.62, dismantleRequired: true },
+  { nameAr: "خزانة 3 أبواب", nameEn: "3-door wardrobe", room: "Master bedroom", lengthCm: 180, widthCm: 60, heightCm: 210, volumeM3: 2.27, dismantleRequired: true },
+  { nameAr: "تلفزيون 65 بوصة", nameEn: "Television 65\"", room: "Living room", lengthCm: 145, widthCm: 15, heightCm: 88, volumeM3: 0.22, fragile: true },
+  { nameAr: "ثلاجة", nameEn: "Refrigerator", room: "Kitchen", lengthCm: 75, widthCm: 75, heightCm: 180, volumeM3: 1.01, fragile: true },
+  { nameAr: "غسالة ملابس", nameEn: "Washing machine", room: "Kitchen", lengthCm: 65, widthCm: 65, heightCm: 90, volumeM3: 0.38 },
+  { nameAr: "كرتون شحن قياسي", nameEn: "Shipping carton", room: "Miscellaneous", lengthCm: 60, widthCm: 50, heightCm: 50, volumeM3: 0.15 },
+  { nameAr: "حقيبة سفر كبيرة", nameEn: "Large suitcase", room: "Miscellaneous", lengthCm: 75, widthCm: 48, heightCm: 32, volumeM3: 0.12 },
 ];
 
-const ROOM_PRESETS: Record<
-  string,
-  { ar: string; en: string; items: { nameAr: string; nameEn: string; volumeM3: number; dismantleRequired?: boolean; fragile?: boolean }[] }
-> = {
-  "Living room": {
-    ar: "غرفة المعيشة",
-    en: "Living room",
-    items: [
-      { nameAr: "كنبة ثلاثية", nameEn: "Three-seater sofa", volumeM3: 2.1 },
-      { nameAr: "كرسي مفرد", nameEn: "Armchair", volumeM3: 0.7 },
-      { nameAr: "تلفزيون 65 بوصة", nameEn: "Television 65\"", volumeM3: 0.25, fragile: true },
-      { nameAr: "طاولة قهوة", nameEn: "Coffee table", volumeM3: 0.45, fragile: true },
-    ],
-  },
-  "Dining room": {
-    ar: "غرفة السفرة",
-    en: "Dining room",
-    items: [
-      { nameAr: "طاولة سفرة", nameEn: "Dining table", volumeM3: 0.85, dismantleRequired: true },
-      { nameAr: "كراسي سفرة", nameEn: "Dining chairs", volumeM3: 0.2 },
-      { nameAr: "بوفيه سفرة", nameEn: "Sideboard cabinet", volumeM3: 1.1 },
-    ],
-  },
-  "Master bedroom": {
-    ar: "غرفة النوم الرئيسية",
-    en: "Master bedroom",
-    items: [
-      { nameAr: "سرير كينج مع فرشة", nameEn: "King bed & mattress", volumeM3: 1.8, dismantleRequired: true },
-      { nameAr: "خزانة 3 أبواب", nameEn: "3-door wardrobe", volumeM3: 2.0, dismantleRequired: true },
-      { nameAr: "تسريحة ومرآة", nameEn: "Dresser & mirror", volumeM3: 0.8, fragile: true },
-    ],
-  },
-  "Children's bedrooms": {
-    ar: "غرف الأطفال",
-    en: "Children's bedrooms",
-    items: [
-      { nameAr: "سرير مفرد", nameEn: "Single bed", volumeM3: 1.0, dismantleRequired: true },
-      { nameAr: "مكتب دراسة", nameEn: "Study desk", volumeM3: 0.6 },
-    ],
-  },
-  Kitchen: {
-    ar: "المطبخ",
-    en: "Kitchen",
-    items: [
-      { nameAr: "ثلاجة", nameEn: "Refrigerator", volumeM3: 1.1, fragile: true },
-      { nameAr: "غسالة ملابس", nameEn: "Washing machine", volumeM3: 0.65 },
-      { nameAr: "كراتين أدوات مطبخ", nameEn: "Kitchen glassware cartons", volumeM3: 0.15, fragile: true },
-    ],
-  },
-  "Balcony and garden": {
-    ar: "البلكونة والحديقة",
-    en: "Balcony & garden",
-    items: [
-      { nameAr: "طقم جلسة خارجية", nameEn: "Outdoor seating set", volumeM3: 1.5 },
-      { nameAr: "شواية غاز", nameEn: "BBQ Grill", volumeM3: 0.5 },
-    ],
-  },
-  "Storage room": {
-    ar: "غرفة التخزين",
-    en: "Storage room",
-    items: [
-      { nameAr: "دراجة هوائية", nameEn: "Bicycle", volumeM3: 0.4 },
-      { nameAr: "كراتين تخزين كبيرة", nameEn: "Large storage cartons", volumeM3: 0.2 },
-    ],
-  },
-  Miscellaneous: {
-    ar: "أغراض متنوعة",
-    en: "Miscellaneous",
-    items: [
-      { nameAr: "حقيبة سفر كبيرة", nameEn: "Large suitcase", volumeM3: 0.2 },
-      { nameAr: "كرتون ملابس وكتب", nameEn: "Books & clothing carton", volumeM3: 0.15 },
-    ],
-  },
-};
-
-interface UploadedPhoto {
+interface UploadedImage {
   id: string;
   name: string;
   dataUrl: string;
   mimeType: string;
+  fromVideo?: boolean;
+}
+
+interface ConfirmableItem extends InventoryItem {
+  selected: boolean;
+}
+
+interface AvailabilityDay {
+  date: string;
+  slots: { time: string; available: boolean }[];
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -136,16 +93,157 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 
-export default function QuoteWizardPage() {
+// Client-side image compression so iPhone 8MB photos become crisp ~90KB JPEGs before AI upload
+async function compressImageFile(file: File): Promise<UploadedImage> {
+  const rawUrl = await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  });
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = rawUrl;
+    });
+    const maxDim = 1024;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const compressed = canvas.toDataURL("image/jpeg", 0.78);
+      return {
+        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        dataUrl: compressed,
+        mimeType: "image/jpeg",
+      };
+    }
+  } catch {
+    // fallback to original dataUrl
+  }
+
+  return {
+    id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name,
+    dataUrl: rawUrl,
+    mimeType: file.type || "image/jpeg",
+  };
+}
+
+// Extract keyframe JPEG from uploaded video walkthrough so Vision AI can inspect the video!
+async function extractVideoFrame(videoUrl: string, fileName: string): Promise<UploadedImage | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.src = videoUrl;
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadeddata = () => {
+      try {
+        video.currentTime = Math.min(1, (video.duration || 1) / 3);
+      } catch {
+        resolve(null);
+      }
+    };
+    video.onseeked = () => {
+      try {
+        const maxDim = 960;
+        const scale = Math.min(1, maxDim / Math.max(video.videoWidth || 640, video.videoHeight || 480));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
+        canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(null);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        resolve({
+          id: `vid-frame-${Date.now()}`,
+          name: `${fileName} (frame)`,
+          dataUrl: canvas.toDataURL("image/jpeg", 0.75),
+          mimeType: "image/jpeg",
+          fromVideo: true,
+        });
+      } catch {
+        resolve(null);
+      }
+    };
+    video.onerror = () => resolve(null);
+  });
+}
+
+function downloadIcsFile(booking: InspectionBooking) {
+  const dtStart = booking.date.replace(/-/g, "") + "T100000Z";
+  const dtEnd = booking.date.replace(/-/g, "") + "T103000Z";
+  const title =
+    booking.mode === "video_call"
+      ? "Wasseli by Arabella — Video Inspection"
+      : "Wasseli by Arabella — Home Inspection";
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Wasseli by Arabella//EN",
+    "BEGIN:VEVENT",
+    `UID:${booking.id}@wasseli.arabella`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
+    `SUMMARY:${title} (${booking.id})`,
+    `DESCRIPTION:Time: ${booking.timeSlot} | Customer: ${booking.customerName} | ${booking.notes || ""}`,
+    `LOCATION:${booking.emirate} ${booking.area}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `wasseli-inspection-${booking.id}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function QuoteJourneyPage() {
   const { lang, t } = useLang();
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const NextArrow = lang === "ar" ? ArrowLeft : ArrowRight;
+  const BackArrow = lang === "ar" ? ArrowRight : ArrowLeft;
 
-  // Start EMPTY — zero preselected items so the user builds their own shipment!
-  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [stage, setStage] = useState<FlowStage>("choose");
 
-  // Step 1 & Step 2 fields
-  const [category, setCategory] = useState<ShipmentCategory>("individual_furniture");
+  // AI Capture states
+  const [referenceObject, setReferenceObject] = useState<ReferenceKey>("a4_paper");
+  const [photos, setPhotos] = useState<UploadedImage[]>([]);
+  const [videoFile, setVideoFile] = useState<{ name: string; url: string } | null>(null);
+  const [textInput, setTextInput] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [audioBase64, setAudioBase64] = useState<{ mimeType: string; data: string } | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [processingStep, setProcessingStep] = useState(0);
+
+  // AI Results & Confirmable Items (ZERO preselected items!)
+  const [aiSource, setAiSource] = useState<string>("");
+  const [aiTranscript, setAiTranscript] = useState<string>("");
+  const [calibrationNote, setCalibrationNote] = useState<{ ar: string; en: string } | null>(null);
+  const [aiQuestions, setAiQuestions] = useState<{ questionAr: string; questionEn: string }[]>([]);
+  const [items, setItems] = useState<ConfirmableItem[]>([]);
+  const [showAddManual, setShowAddManual] = useState(false);
+
+  // Manual item adder inside Confirm screen
+  const [newName, setNewName] = useState("");
+  const [newQty, setNewQty] = useState("1");
+  const [newL, setNewL] = useState("100");
+  const [newW, setNewW] = useState("60");
+  const [newH, setNewH] = useState("70");
+  const [newDismantle, setNewDismantle] = useState(false);
+  const [newFragile, setNewFragile] = useState(false);
+
+  // Route & Quote submission states
+  const [category] = useState<ShipmentCategory>("individual_furniture");
   const [originEmirate, setOriginEmirate] = useState("Dubai");
   const [pickupAddress, setPickupAddress] = useState("");
   const [destinationCity, setDestinationCity] = useState("Amman");
@@ -155,54 +253,54 @@ export default function QuoteWizardPage() {
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+96279");
   const [deliveryAddress, setDeliveryAddress] = useState("");
-
-  // Custom item input state (usable both in main panel and quick-add inside estimate card)
-  const [customName, setCustomName] = useState("");
-  const [customQty, setCustomQty] = useState("1");
-  const [customSizeId, setCustomSizeId] = useState("medium");
-  const [customRoom, setCustomRoom] = useState("Living room");
-  const [customFragile, setCustomFragile] = useState(false);
-  const [customDismantle, setCustomDismantle] = useState(false);
-
-  // Quick-add directly inside Price Estimate card
-  const [quickItemName, setQuickItemName] = useState("");
-  const [quickItemQty, setQuickItemQty] = useState("1");
-  const [quickItemSize, setQuickItemSize] = useState("0.45");
-
-  // Real Voice, Free-Text Description, Photo, Video, and Document states
-  const [descriptionText, setDescriptionText] = useState("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [micError, setMicError] = useState<string | null>(null);
-  const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
-  const [videoPreview, setVideoPreview] = useState<{ name: string; url: string } | null>(null);
-  const [docs, setDocs] = useState<string[]>([]);
-  const [videoSurveyBooked, setVideoSurveyBooked] = useState(false);
-
-  // AI Analyzer state
-  const [analyzing, setAnalyzing] = useState(false);
-  const [aiStatusMsg, setAiStatusMsg] = useState<string | null>(null);
-  const [aiFollowUps, setAiFollowUps] = useState<{ questionAr: string; questionEn: string }[]>([]);
-
-  // Options
-  const [activeRoom, setActiveRoom] = useState<string>("Living room");
   const [includePacking, setIncludePacking] = useState(true);
-  const [hasElevator, setHasElevator] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittingQuote, setSubmittingQuote] = useState(false);
+
+  // Option 2: Inspector / Video Call Scheduler states
+  const [inspectMode, setInspectMode] = useState<"video_call" | "home_visit">("video_call");
+  const [availability, setAvailability] = useState<AvailabilityDay[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [selectedSlot, setSelectedSlot] = useState<string>("");
+  const [inspectEmirate, setInspectEmirate] = useState("Dubai");
+  const [inspectArea, setInspectArea] = useState("");
+  const [inspectName, setInspectName] = useState("");
+  const [inspectPhone, setInspectPhone] = useState("+97150");
+  const [inspectNotes, setInspectNotes] = useState("");
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<InspectionBooking | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
-  // HONEST ZERO-BASED PRICING: 0 items = AED 0 across every single line!
+  useEffect(() => {
+    if (stage === "inspector_book" && availability.length === 0) {
+      fetch("/api/inspections")
+        .then((r) => r.json())
+        .then((d) => {
+          const days: AvailabilityDay[] = d.availability || [];
+          setAvailability(days);
+          if (days.length > 0) {
+            setSelectedDate(days[0].date);
+            const firstFree = days[0].slots.find((s) => s.available);
+            if (firstFree) setSelectedSlot(firstFree.time);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [stage, availability.length]);
+
+  const activeItems = useMemo(() => items.filter((i) => i.selected), [items]);
+
+  // Strictly AED 0 when 0 confirmed items!
   const estimate = useMemo(() => {
     const totalVolumeM3 = Number(
-      items.reduce((sum, i) => sum + i.volumeM3 * i.quantity, 0).toFixed(2)
+      activeItems.reduce((sum, i) => sum + i.volumeM3 * i.quantity, 0).toFixed(2)
     );
-    const totalCount = items.reduce((sum, i) => sum + i.quantity, 0);
+    const totalCount = activeItems.reduce((sum, i) => sum + i.quantity, 0);
 
-    if (items.length === 0 || totalVolumeM3 <= 0) {
+    if (activeItems.length === 0 || totalVolumeM3 <= 0) {
       return {
         totalVolumeM3: 0,
         totalCount: 0,
@@ -215,7 +313,7 @@ export default function QuoteWizardPage() {
       };
     }
 
-    const needsDismantle = items.some((i) => i.dismantleRequired);
+    const needsDismantle = activeItems.some((i) => i.dismantleRequired);
     const transportationAed = Math.max(250, Math.round(totalVolumeM3 * 265));
     const packingAed = includePacking ? Math.max(100, Math.round(totalVolumeM3 * 60)) : 0;
     const dismantlingAed = needsDismantle ? 200 : 0;
@@ -233,136 +331,35 @@ export default function QuoteWizardPage() {
       totalAed,
       totalJod,
     };
-  }, [items, includePacking, destinationCity]);
+  }, [activeItems, includePacking, destinationCity]);
 
-  const mergeItemsIntoList = (incoming: InventoryItem[]) => {
-    setItems((prev) => {
-      const next = [...prev];
-      for (const inc of incoming) {
-        const idx = next.findIndex(
-          (p) => p.nameEn.toLowerCase() === inc.nameEn.toLowerCase() && p.room === inc.room
-        );
-        if (idx >= 0) {
-          next[idx] = { ...next[idx], quantity: next[idx].quantity + inc.quantity };
-        } else {
-          next.push(inc);
-        }
-      }
-      return next;
-    });
-  };
-
-  const addPresetItem = (
-    room: string,
-    preset: { nameAr: string; nameEn: string; volumeM3: number; dismantleRequired?: boolean; fragile?: boolean }
-  ) => {
-    mergeItemsIntoList([
-      {
-        id: `it-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        room,
-        nameAr: preset.nameAr,
-        nameEn: preset.nameEn,
-        quantity: 1,
-        volumeM3: preset.volumeM3,
-        dismantleRequired: preset.dismantleRequired,
-        fragile: preset.fragile,
-      },
-    ]);
-  };
-
-  const handleAddCustomItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    const label = customName.trim();
-    if (!label) return;
-    const sizePreset = SIZE_PRESETS.find((s) => s.id === customSizeId) || SIZE_PRESETS[1];
-    mergeItemsIntoList([
-      {
-        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        room: customRoom,
-        nameAr: label,
-        nameEn: label,
-        quantity: Math.max(1, Number(customQty) || 1),
-        volumeM3: sizePreset.volumeM3,
-        fragile: customFragile,
-        dismantleRequired: customDismantle,
-      },
-    ]);
-    setCustomName("");
-    setCustomQty("1");
-    setCustomFragile(false);
-    setCustomDismantle(false);
-  };
-
-  const handleQuickAddFromSidebar = (e: React.FormEvent) => {
-    e.preventDefault();
-    const label = quickItemName.trim();
-    if (!label) return;
-    mergeItemsIntoList([
-      {
-        id: `quick-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        room: "Miscellaneous",
-        nameAr: label,
-        nameEn: label,
-        quantity: Math.max(1, Number(quickItemQty) || 1),
-        volumeM3: Number(quickItemSize) || 0.45,
-      },
-    ]);
-    setQuickItemName("");
-    setQuickItemQty("1");
-  };
-
-  const updateQty = (id: string, delta: number) => {
-    setItems((prev) =>
-      prev
-        .map((i) => (i.id === id ? { ...i, quantity: i.quantity + delta } : i))
-        .filter((i) => i.quantity > 0)
-    );
-  };
-
-  // Real Photo File Upload -> Data URL thumbnails
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
-    const loaded: UploadedPhoto[] = [];
-    for (const file of files.slice(0, 6)) {
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.readAsDataURL(file);
-      });
-      loaded.push({
-        id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: file.name,
-        dataUrl,
-        mimeType: file.type || "image/jpeg",
-      });
-    }
-    setPhotos((prev) => [...prev, ...loaded]);
-    e.target.value = "";
-  };
-
-  // Real Video Walkthrough Upload
-  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    setVideoPreview({ name: file.name, url });
-    e.target.value = "";
-  };
-
-  // Real Document Upload
-  const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotosPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    setDocs((prev) => [...prev, ...files.map((f) => f.name)]);
+    setCaptureError(null);
+    const compressed: UploadedImage[] = [];
+    for (const f of files.slice(0, 6)) {
+      compressed.push(await compressImageFile(f));
+    }
+    setPhotos((prev) => [...prev, ...compressed].slice(0, 6));
     e.target.value = "";
   };
 
-  // Real Microphone Voice Recording + Live Arabic/English Speech Recognition
-  const toggleVoiceRecording = async () => {
-    setMicError(null);
+  const handleVideoPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCaptureError(null);
+    const url = URL.createObjectURL(file);
+    setVideoFile({ name: file.name, url });
+    const frame = await extractVideoFrame(url, file.name);
+    if (frame) {
+      setPhotos((prev) => [...prev, frame].slice(0, 6));
+    }
+    e.target.value = "";
+  };
 
+  const toggleVoiceRecording = async () => {
+    setCaptureError(null);
     if (isRecording) {
       mediaRecorderRef.current?.stop();
       try {
@@ -375,24 +372,35 @@ export default function QuoteWizardPage() {
     }
 
     try {
-      // 1. Start real audio recording if supported
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      if (navigator.mediaDevices?.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const recorder = new MediaRecorder(stream);
+        const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         audioChunksRef.current = [];
         recorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
         };
         recorder.onstop = () => {
-          const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-          setAudioUrl(URL.createObjectURL(blob));
+          const finalMime = recorder.mimeType || "audio/webm";
+          const blob = new Blob(audioChunksRef.current, { type: finalMime });
+          setAudioPreviewUrl(URL.createObjectURL(blob));
+          const reader = new FileReader();
+          reader.onload = () => {
+            const str = String(reader.result || "");
+            const base64 = str.includes(",") ? str.split(",")[1] : str;
+            setAudioBase64({ mimeType: finalMime, data: base64 });
+          };
+          reader.readAsDataURL(blob);
           stream.getTracks().forEach((tr) => tr.stop());
         };
         mediaRecorderRef.current = recorder;
         recorder.start();
       }
 
-      // 2. Start live browser Speech-to-Text (Arabic / English) if available
       const win = window as unknown as {
         SpeechRecognition?: new () => SpeechRecognitionLike;
         webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -405,7 +413,7 @@ export default function QuoteWizardPage() {
         rec.interimResults = true;
         rec.onresult = (event) => {
           const spoken = Array.from({ length: event.results.length }, (_, idx) => event.results[idx][0].transcript).join(" ");
-          setDescriptionText(spoken);
+          setTextInput(spoken);
         };
         rec.onerror = () => {};
         recognitionRef.current = rec;
@@ -414,31 +422,35 @@ export default function QuoteWizardPage() {
 
       setIsRecording(true);
     } catch {
-      setMicError(
+      setCaptureError(
         t(
-          "تعذر الوصول للميكروفون على هذا المتصفح — يمكنك كتابة وصف أغراضك أدناه مباشرة.",
-          "Microphone permission unavailable — you can type what you're shipping in the box below."
+          "تعذر فتح الميكروفون — يمكنك كتابة وصف أغراضك أو رفع صور مباشرة.",
+          "Could not access microphone — you can type your description or upload photos."
         )
       );
     }
   };
 
-  // Call real /api/ai/analyze with user's voice/text description AND uploaded photos
-  const runAiExtraction = async () => {
-    if (!descriptionText.trim() && photos.length === 0) {
-      setAiStatusMsg(
+  const startAiProcessing = async () => {
+    if (photos.length === 0 && !audioBase64 && !textInput.trim()) {
+      setCaptureError(
         t(
-          "اكتب أو سجّل وصف أغراضك أو ارفع صورة أولاً ليتم تحليلها.",
-          "Describe your items by voice/text or upload a photo first to analyze."
+          "أضف صورة، فيديو، تسجيل صوتي، أو وصف مكتوب أولاً ليقوم الـ AI بتحليله.",
+          "Add at least one photo, video, voice note, or description so AI can analyze it."
         )
       );
       return;
     }
 
-    setAnalyzing(true);
-    setAiStatusMsg(null);
+    setCaptureError(null);
+    setStage("ai_processing");
+    setProcessingStep(1);
+
+    const t1 = setTimeout(() => setProcessingStep(2), 900);
+    const t2 = setTimeout(() => setProcessingStep(3), 1800);
+
     try {
-      const encodedImages = photos.slice(0, 4).map((ph) => ({
+      const encodedImages = photos.slice(0, 6).map((ph) => ({
         name: ph.name,
         mimeType: ph.mimeType,
         data: ph.dataUrl.includes(",") ? ph.dataUrl.split(",")[1] : ph.dataUrl,
@@ -448,68 +460,96 @@ export default function QuoteWizardPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: descriptionText,
+          text: textInput.trim(),
+          referenceObject,
           images: encodedImages,
-          lang,
+          audio: audioBase64,
         }),
       });
-      if (!res.ok) throw new Error("Analyze failed");
+
       const data = await res.json();
-      const extracted: InventoryItem[] = data.items || [];
-      if (extracted.length > 0) {
-        mergeItemsIntoList(extracted);
-        setAiFollowUps(data.questions || []);
-        setAiStatusMsg(
-          t(
-            `تم استخراج ${extracted.length} أصناف وإضافتها فوراً إلى ملخص التسعير ✓`,
-            `Extracted ${extracted.length} item(s) and added them to your live estimate ✓`
-          )
-        );
-      } else {
-        setAiStatusMsg(
-          t(
-            "لم يتم التعرف على قطع محددة — أضفها يدوياً من نموذج إضافة الأغراض.",
-            "No specific items matched — add them directly using the custom item form."
-          )
-        );
+      clearTimeout(t1);
+      clearTimeout(t2);
+
+      if (!res.ok) {
+        setCaptureError(t("حدث خطأ أثناء التحليل، حاول مرة أخرى.", "Analysis failed, please try again."));
+        setStage("ai_capture");
+        return;
       }
+
+      const detected: ConfirmableItem[] = (data.items || []).map((it: InventoryItem) => ({
+        ...it,
+        selected: true,
+      }));
+
+      setAiSource(data.source || "");
+      setAiTranscript(data.transcript || "");
+      setCalibrationNote({
+        ar: data.calibrationNoteAr || "",
+        en: data.calibrationNoteEn || "",
+      });
+      setAiQuestions(data.questions || []);
+      setItems(detected);
+      setStage("ai_confirm");
     } catch {
-      setAiStatusMsg(t("حدث خطأ أثناء التحليل، حاول مرة أخرى.", "Analysis failed, please try again."));
-    } finally {
-      setAnalyzing(false);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      setCaptureError(t("تعذر الاتصال بالخادم، حاول مرة أخرى.", "Connection error, please try again."));
+      setStage("ai_capture");
     }
   };
 
-  const hasAnythingToSubmit =
-    items.length > 0 ||
-    photos.length > 0 ||
-    Boolean(audioUrl) ||
-    Boolean(videoPreview) ||
-    descriptionText.trim().length > 0 ||
-    docs.length > 0 ||
-    videoSurveyBooked;
+  const updateItemField = (id: string, patch: Partial<ConfirmableItem>) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const next = { ...it, ...patch };
+        if (patch.lengthCm !== undefined || patch.widthCm !== undefined || patch.heightCm !== undefined) {
+          const L = Math.max(5, Number(next.lengthCm || 60));
+          const W = Math.max(5, Number(next.widthCm || 50));
+          const H = Math.max(5, Number(next.heightCm || 50));
+          next.volumeM3 = Number(Math.max(0.05, (L * W * H) / 1_000_000).toFixed(2));
+        }
+        return next;
+      })
+    );
+  };
 
-  const submitQuote = async () => {
-    if (!hasAnythingToSubmit) {
-      setSubmitError(
-        t(
-          "أضف غرضاً واحداً على الأقل، أو ارفع صورة / تسجيل صوتي لشحنتك قبل إرسال الطلب.",
-          "Add at least one item, or attach a photo / voice note / description before submitting."
-        )
-      );
-      return;
-    }
-    setSubmitError(null);
-    setSubmitting(true);
+  const addManualItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    const L = Math.max(10, Number(newL) || 80);
+    const W = Math.max(10, Number(newW) || 60);
+    const H = Math.max(10, Number(newH) || 60);
+    const vol = Number(Math.max(0.05, (L * W * H) / 1_000_000).toFixed(2));
+    setItems((prev) => [
+      ...prev,
+      {
+        id: `manual-${Date.now()}`,
+        room: "Miscellaneous",
+        nameAr: newName.trim(),
+        nameEn: newName.trim(),
+        quantity: Math.max(1, Number(newQty) || 1),
+        lengthCm: L,
+        widthCm: W,
+        heightCm: H,
+        volumeM3: vol,
+        dismantleRequired: newDismantle,
+        fragile: newFragile,
+        selected: true,
+      },
+    ]);
+    setNewName("");
+    setNewQty("1");
+    setNewDismantle(false);
+    setNewFragile(false);
+    setShowAddManual(false);
+  };
+
+  const submitFinalQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingQuote(true);
     try {
-      const methods: string[] = [];
-      if (items.length > 0) methods.push("itemized_list");
-      if (photos.length > 0) methods.push(`photos(${photos.length})`);
-      if (audioUrl) methods.push("voice_note");
-      if (videoPreview) methods.push("video_walkthrough");
-      if (docs.length > 0) methods.push("documents");
-      if (videoSurveyBooked) methods.push("video_survey");
-
       const res = await fetch("/api/quotes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -521,767 +561,1062 @@ export default function QuoteWizardPage() {
           preferredDate,
           senderName: senderName || t("عميل وصلّي", "Wasseli Customer"),
           senderPhone,
-          recipientName: recipientName || senderName || t("المستلم في الأردن", "Jordan Recipient"),
+          recipientName: recipientName || senderName || t("المستلم بالأردن", "Jordan Recipient"),
           recipientPhone,
           deliveryAddress,
-          submissionMethods: methods,
-          items,
+          submissionMethods: [
+            photos.length ? `photos(${photos.length})` : "",
+            audioBase64 ? "voice_note" : "",
+            videoFile ? "video_walkthrough" : "",
+            referenceObject !== "none" ? `scale_ref:${referenceObject}` : "",
+          ].filter(Boolean),
+          items: activeItems.map(({ selected: _s, ...rest }) => rest),
           includePacking,
-          notes: [
-            descriptionText.trim(),
-            photos.length ? `Attached ${photos.length} photo(s)` : "",
-            audioUrl ? "Attached voice recording" : "",
-            videoPreview ? `Attached video: ${videoPreview.name}` : "",
-            docs.length ? `Attached docs: ${docs.join(", ")}` : "",
-          ]
-            .filter(Boolean)
-            .join(" | "),
+          notes: [aiTranscript || textInput, calibrationNote?.ar || ""].filter(Boolean).join(" | "),
         }),
       });
-      if (!res.ok) throw new Error("Quote submission failed");
       const data = await res.json();
       if (data.id) {
         router.push(`/quote/${data.id}`);
       }
-    } catch {
-      setSubmitError(t("تعذر إرسال عرض السعر، يرجى المحاولة مرة أخرى.", "Could not submit quote, please retry."));
     } finally {
-      setSubmitting(false);
+      setSubmittingQuote(false);
     }
   };
 
+  const submitInspectionBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDate || !selectedSlot) {
+      setBookingError(t("اختر اليوم والوقت أولاً.", "Please pick a date and time slot first."));
+      return;
+    }
+    setBookingError(null);
+    setBookingLoading(true);
+    try {
+      const res = await fetch("/api/inspections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: inspectMode,
+          date: selectedDate,
+          timeSlot: selectedSlot,
+          emirate: inspectEmirate,
+          area: inspectArea,
+          customerName: inspectName || t("عميل وصلّي", "Wasseli Customer"),
+          customerPhone: inspectPhone,
+          notes: inspectNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBookingError(data.error || t("هذا الموعد محجوز، اختر وقتاً آخر.", "Slot unavailable, pick another time."));
+        return;
+      }
+      setConfirmedBooking(data);
+      setStage("inspector_done");
+    } finally {
+      setBookingLoading(false);
+    }
+  };
+
+  const selectedDayObj = availability.find((d) => d.date === selectedDate);
+
   return (
-    <div className="container page-section">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">
-            {t("احصل على عرض سعر لشحنتك", "Build Your Shipping Quote")}
-          </h1>
-          <p className="page-subtitle">
-            {t(
-              "أضف الأغراض التي تريد شحنها بنفسك، أو اشرحها بالصوت والصور والفيديو ليحسب النظام السعر فوراً من الصفر.",
-              "Add exactly what you want to ship — or explain it with voice notes, photos, or video for an honest quote starting from AED 0."
-            )}
-          </p>
-        </div>
-
-        <div className="tabs">
-          {[
-            { n: 1 as const, ar: "1. أضف أغراضك (صوت/صور/يدوي)", en: "1. Your Items (Voice/Photo)" },
-            { n: 2 as const, ar: "2. المسار والتواصل", en: "2. Route & Mobile" },
-            { n: 3 as const, ar: "3. مراجعة وإرسال", en: "3. Review & Submit" },
-          ].map((s) => (
-            <button
-              key={s.n}
-              type="button"
-              className={`tab-btn ${step === s.n ? "active" : ""}`}
-              onClick={() => setStep(s.n)}
-            >
-              {t(s.ar, s.en)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="split-layout">
-        {/* Main Column */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          {step === 1 && (
-            <>
-              {/* Explain with Voice, Text, Photos, Video */}
-              <div className="card">
-                <div className="card-header" style={{ flexWrap: "wrap" }}>
-                  <div>
-                    <h2 className="card-title">
-                      {t("اشرح ماذا تريد أن تشحن — بالصوت، بالصور، أو بالكتابة", "Explain What You're Shipping — Voice, Photos, Video, or Text")}
-                    </h2>
-                    <div style={{ fontSize: "0.85rem", color: "var(--ink-secondary)", marginTop: 3 }}>
-                      {t(
-                        "سجّل صوتك بالعربي أو الإنجليزي، أو ارفع صور وفيديو أغراضك، والذكاء الاصطناعي يستخرج القطع ويحسب السعر فوراً.",
-                        "Record a voice note in Arabic or English, upload real photos/videos, or describe your items — AI extracts everything into your estimate."
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Voice + Text Box */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <textarea
-                    id="quote-free-description"
-                    className="textarea"
-                    value={descriptionText}
-                    onChange={(e) => setDescriptionText(e.target.value)}
-                    placeholder={t(
-                      "مثال: عندي كنبة ثلاثية، طاولة سفرة و6 كراسي، ثلاجة، و8 كراتين ملابس بدي أشحنهم من دبي لعمّان...",
-                      "Example: 1 three-seater sofa, dining table with 6 chairs, refrigerator, and 8 boxes of clothes from Dubai to Amman..."
-                    )}
-                  />
-
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      id="quote-voice-record-btn"
-                      className={`btn ${isRecording ? "btn-danger" : "btn-outline"}`}
-                      onClick={toggleVoiceRecording}
-                    >
-                      {isRecording ? <Square size={15} /> : <Mic size={16} />}
-                      <span>
-                        {isRecording
-                          ? t("إيقاف التسجيل الصوتي", "Stop Recording")
-                          : t("سجّل رسالة صوتية", "Record Voice Note")}
-                      </span>
-                    </button>
-
-                    <label className="btn btn-outline" style={{ cursor: "pointer" }}>
-                      <Camera size={16} />
-                      <span>{t("رفع صور الأغراض", "Upload Photos")}</span>
-                      <input
-                        id="quote-photo-input"
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        hidden
-                        onChange={handlePhotoUpload}
-                      />
-                    </label>
-
-                    <label className="btn btn-outline" style={{ cursor: "pointer" }}>
-                      <Video size={16} />
-                      <span>{t("رفع فيديو جولة", "Upload Video")}</span>
-                      <input
-                        type="file"
-                        accept="video/*"
-                        hidden
-                        onChange={handleVideoUpload}
-                      />
-                    </label>
-
-                    <label className="btn btn-outline" style={{ cursor: "pointer" }}>
-                      <FileText size={16} />
-                      <span>{t("فاتورة متجر / قائمة", "Invoice / List")}</span>
-                      <input
-                        type="file"
-                        accept=".pdf,image/*,.doc,.docx,.xlsx"
-                        multiple
-                        hidden
-                        onChange={handleDocUpload}
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      id="ai-extract-btn"
-                      className="btn btn-teal"
-                      disabled={analyzing}
-                      onClick={runAiExtraction}
-                    >
-                      <Sparkles size={16} />
-                      <span>
-                        {analyzing
-                          ? t("جاري التحليل...", "Analyzing...")
-                          : t("استخراج الأغراض وحساب السعر بالـ AI", "Extract Items & Estimate with AI")}
-                      </span>
-                    </button>
-                  </div>
-
-                  {micError && (
-                    <div className="badge badge-warn" style={{ width: "fit-content" }}>
-                      {micError}
-                    </div>
-                  )}
-
-                  {audioUrl && (
-                    <div className="card-subtle" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <span className="badge badge-teal">{t("رسالة صوتية مرفقة", "Voice Note Attached")}</span>
-                        <audio controls src={audioUrl} style={{ height: 34 }} />
-                      </div>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAudioUrl(null)}>
-                        <X size={15} />
-                      </button>
-                    </div>
-                  )}
-
-                  {photos.length > 0 && (
-                    <div>
-                      <div style={{ fontSize: "0.82rem", fontWeight: 700, marginBottom: 6 }}>
-                        {t(`الصور المرفقة (${photos.length})`, `Attached Photos (${photos.length})`)}
-                      </div>
-                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        {photos.map((ph) => (
-                          <div key={ph.id} style={{ position: "relative", width: 88, height: 88 }}>
-                            <img
-                              src={ph.dataUrl}
-                              alt={ph.name}
-                              style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 10, border: "1px solid var(--border-subtle)" }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
-                              style={{
-                                position: "absolute",
-                                top: -6,
-                                insetInlineEnd: -6,
-                                width: 22,
-                                height: 22,
-                                borderRadius: "50%",
-                                border: "none",
-                                background: "var(--status-danger)",
-                                color: "#fff",
-                                cursor: "pointer",
-                                display: "grid",
-                                placeItems: "center",
-                              }}
-                              aria-label="Remove photo"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {videoPreview && (
-                    <div className="card-subtle" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span className="badge badge-teal">{t("فيديو مرفق:", "Video Attached:")} {videoPreview.name}</span>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVideoPreview(null)}>
-                          <X size={15} />
-                        </button>
-                      </div>
-                      <video controls src={videoPreview.url} style={{ maxHeight: 200, borderRadius: 10, width: "100%" }} />
-                    </div>
-                  )}
-
-                  {docs.length > 0 && (
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {docs.map((doc, idx) => (
-                        <span key={`${doc}-${idx}`} className="badge badge-neutral">
-                          <FileText size={13} /> {doc}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {aiStatusMsg && (
-                    <div
-                      id="ai-extract-status"
-                      className="card-subtle"
-                      style={{ background: "var(--brand-teal-soft)", color: "var(--brand-teal)", fontWeight: 600, fontSize: "0.88rem" }}
-                    >
-                      {aiStatusMsg}
-                      {aiFollowUps.length > 0 && (
-                        <ul style={{ margin: "6px 0 0", paddingInlineStart: 18, fontWeight: 500, color: "var(--ink-primary)" }}>
-                          {aiFollowUps.map((q, idx) => (
-                            <li key={idx}>{t(q.questionAr, q.questionEn)}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Add ANY Custom Item Yourself */}
-              <form className="card" onSubmit={handleAddCustomItem}>
-                <div className="card-header">
-                  <h2 className="card-title">
-                    {t("أضف أي غرض يدوياً إلى شحنتك", "Add Any Item Yourself")}
-                  </h2>
-                </div>
-                <div className="field-grid">
-                  <div className="field">
-                    <label className="label">{t("اسم الغرض (أي شيء تريد شحنه)", "Item Name (anything you want to ship)")}</label>
-                    <input
-                      id="custom-item-name"
-                      className="input"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      placeholder={t("مثال: كراتين كتب، طاولة مكتب، جهاز مشي، سرير طفل...", "e.g. Book cartons, treadmill, baby crib, office desk...")}
-                      required
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="label">{t("الحجم التقريبي للقطعة الواحدة", "Approximate Size per Piece")}</label>
-                    <select className="select" value={customSizeId} onChange={(e) => setCustomSizeId(e.target.value)}>
-                      {SIZE_PRESETS.map((sz) => (
-                        <option key={sz.id} value={sz.id}>
-                          {t(sz.ar, sz.en)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label className="label">{t("الكمية", "Quantity")}</label>
-                    <input
-                      id="custom-item-qty"
-                      className="input mono"
-                      type="number"
-                      min={1}
-                      max={99}
-                      value={customQty}
-                      onChange={(e) => setCustomQty(e.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="label">{t("الغرفة / القسم", "Room / Section")}</label>
-                    <select className="select" value={customRoom} onChange={(e) => setCustomRoom(e.target.value)}>
-                      {Object.entries(ROOM_PRESETS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {t(v.ar, v.en)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 12, fontSize: "0.88rem" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input type="checkbox" checked={customFragile} onChange={(e) => setCustomFragile(e.target.checked)} />
-                    <span>{t("قابل للكسر", "Fragile")}</span>
-                  </label>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                    <input type="checkbox" checked={customDismantle} onChange={(e) => setCustomDismantle(e.target.checked)} />
-                    <span>{t("يحتاج فك قبل التغليف", "Requires dismantling")}</span>
-                  </label>
-                </div>
-
-                <button type="submit" id="add-custom-item-btn" className="btn btn-dark" style={{ marginTop: 14 }}>
-                  <Plus size={16} />
-                  <span>{t("إضافة الغرض إلى التسعير", "Add Item to Estimate")}</span>
-                </button>
-              </form>
-
-              {/* Optional Room-by-Room Quick Picker */}
-              <div className="card">
-                <div className="card-header" style={{ flexWrap: "wrap" }}>
-                  <div>
-                    <h2 className="card-title">{t("أو اختر سريعاً غرفة بغرفة (اختياري)", "Or Tap Common Items Room by Room (Optional)")}</h2>
-                    <div style={{ fontSize: "0.83rem", color: "var(--ink-secondary)" }}>
-                      {t("يساعدك تتذكر كل القطع في بيتك.", "Helps make sure no furniture is forgotten.")}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-                  {Object.entries(ROOM_PRESETS).map(([roomKey, roomData]) => (
-                    <button
-                      key={roomKey}
-                      type="button"
-                      className={`btn btn-sm ${activeRoom === roomKey ? "btn-dark" : "btn-outline"}`}
-                      onClick={() => setActiveRoom(roomKey)}
-                    >
-                      {t(roomData.ar, roomData.en)}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid-2" style={{ gap: 8 }}>
-                  {ROOM_PRESETS[activeRoom].items.map((preset) => (
-                    <button
-                      key={preset.nameEn}
-                      type="button"
-                      onClick={() => addPresetItem(activeRoom, preset)}
-                      className="card-subtle"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        cursor: "pointer",
-                        padding: "10px 12px",
-                        textAlign: "start",
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>{t(preset.nameAr, preset.nameEn)}</div>
-                        <div className="mono" style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                          {preset.volumeM3} m³
-                          {preset.dismantleRequired ? ` • ${t("فك", "Dismantle")}` : ""}
-                          {preset.fragile ? ` • ${t("قابل للكسر", "Fragile")}` : ""}
-                        </div>
-                      </div>
-                      <Plus size={16} color="var(--brand-copper)" />
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ marginTop: 18, display: "flex", justifyContent: "flex-end" }}>
-                  <button
-                    type="button"
-                    id="quote-next-step-1"
-                    className="btn btn-primary btn-lg"
-                    onClick={() => setStep(2)}
-                  >
-                    {t("المتابعة إلى المسار والتواصل", "Continue to Route & Contact")}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            <div className="card">
-              <h2 className="card-title" style={{ marginBottom: 14 }}>
-                {t("الخطوة 2 — نوع الشحنة، المسار، وأرقام التواصل", "Step 2 — Category, Route & Contact Details")}
-              </h2>
-
-              <div style={{ marginBottom: 16 }}>
-                <div className="label" style={{ marginBottom: 8 }}>{t("تصنيف الشحنة", "Shipment Type")}</div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCategory(c.id)}
-                      className={`btn btn-sm ${category === c.id ? "btn-primary" : "btn-outline"}`}
-                    >
-                      <span>{c.emoji}</span>
-                      <span>{t(c.ar, c.en)}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="field-grid">
-                <div className="field">
-                  <label className="label">{t("الإمارة (الاستلام في الإمارات)", "Origin Emirate (UAE)")}</label>
-                  <select className="select" value={originEmirate} onChange={(e) => setOriginEmirate(e.target.value)}>
-                    <option value="Dubai">{t("دبي — Dubai", "Dubai")}</option>
-                    <option value="Abu Dhabi">{t("أبوظبي — Abu Dhabi", "Abu Dhabi")}</option>
-                    <option value="Sharjah">{t("الشارقة — Sharjah", "Sharjah")}</option>
-                    <option value="Ajman">{t("عجمان — Ajman", "Ajman")}</option>
-                    <option value="Al Ain">{t("العين — Al Ain", "Al Ain")}</option>
-                    <option value="Ras Al Khaimah">{t("رأس الخيمة — RAK", "Ras Al Khaimah")}</option>
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("المدينة في الأردن", "Destination City (Jordan)")}</label>
-                  <select className="select" value={destinationCity} onChange={(e) => setDestinationCity(e.target.value)}>
-                    <option value="Amman">{t("عمّان — Amman", "Amman")}</option>
-                    <option value="Zarqa">{t("الزرقاء — Zarqa", "Zarqa")}</option>
-                    <option value="Irbid">{t("إربد — Irbid", "Irbid")}</option>
-                    <option value="Salt">{t("السلط — Salt", "Salt")}</option>
-                    <option value="Madaba">{t("مادبا — Madaba", "Madaba")}</option>
-                    <option value="Aqaba">{t("العقبة — Aqaba", "Aqaba")}</option>
-                  </select>
-                </div>
-
-                <div className="field field-full">
-                  <label className="label">{t("عنوان الاستلام بالإمارات", "UAE Pickup Location")}</label>
-                  <input
-                    className="input"
-                    value={pickupAddress}
-                    onChange={(e) => setPickupAddress(e.target.value)}
-                    placeholder={t("دبي مارينا، برج ... / أو التسليم بالمكتب", "Dubai Marina, tower/villa — or office drop-off")}
-                  />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("اسم المرسل", "Sender Name")}</label>
-                  <input
-                    className="input"
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    placeholder={t("مثال: رامي النسور", "e.g. Rami Al-Nsour")}
-                  />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("جوال المرسل (واتساب)", "Sender Mobile (WhatsApp)")}</label>
-                  <input className="input mono" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("اسم المستلم بالأردن (إن كان مختلفاً)", "Recipient Name in Jordan")}</label>
-                  <input
-                    className="input"
-                    value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
-                    placeholder={t("يمكن أن يكون شخصاً آخر", "Can be a different person")}
-                  />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("جوال المستلم بالأردن", "Recipient Mobile (Jordan)")}</label>
-                  <input className="input mono" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("تاريخ الشحن المفضّل", "Preferred Shipping Date")}</label>
-                  <input type="date" className="input" value={preferredDate} onChange={(e) => setPreferredDate(e.target.value)} />
-                </div>
-
-                <div className="field">
-                  <label className="label">{t("عنوان التسليم بالأردن (اختياري)", "Jordan Delivery Address (Optional)")}</label>
-                  <input
-                    className="input"
-                    value={deliveryAddress}
-                    onChange={(e) => setDeliveryAddress(e.target.value)}
-                    placeholder={t("عبدون، خلدا، دابوق...", "Abdoun, Khalda, Dabouq...")}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginTop: 20, display: "flex", justifyContent: "space-between", gap: 10 }}>
-                <button type="button" className="btn btn-outline" onClick={() => setStep(1)}>
-                  {t("رجوع للأغراض", "Back to Items")}
-                </button>
-                <button type="button" id="quote-next-step-2" className="btn btn-primary btn-lg" onClick={() => setStep(3)}>
-                  {t("مراجعة وإرسال الطلب", "Review & Submit")}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <h2 className="card-title">{t("الخطوة 3 — خيارات التغليف وتأكيد الطلب", "Step 3 — Service Options & Confirm Request")}</h2>
-
-              <div className="card-subtle" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: "0.92rem" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                  <input type="checkbox" checked={includePacking} onChange={(e) => setIncludePacking(e.target.checked)} />
-                  <span>{t("تضمين التغليف الاحترافي الكامل بمواد حماية متعددة الطبقات", "Include full protective professional packing")}</span>
-                </label>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                  <input type="checkbox" checked={hasElevator} onChange={(e) => setHasElevator(e.target.checked)} />
-                  <span>{t("يتوفر مصعد خدمة في موقع الاستلام", "Service elevator available at pickup")}</span>
-                </label>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                  <input type="checkbox" checked={videoSurveyBooked} onChange={(e) => setVideoSurveyBooked(e.target.checked)} />
-                  <span>{t("أرغب بمكالمة فيديو سريعة للمعاينة عن بُعد قبل تحديد السعر النهائي", "Request a quick remote video inspection before final pricing")}</span>
-                </label>
-              </div>
-
-              <div className="card-subtle" style={{ fontSize: "0.9rem" }}>
-                <div><strong>{t("المسار:", "Route:")}</strong> {originEmirate} → {destinationCity} ({preferredDate})</div>
-                <div><strong>{t("الأغراض المضافة:", "Items added:")}</strong> {estimate.totalCount} ({estimate.totalVolumeM3} m³)</div>
-                <div>
-                  <strong>{t("المرفقات:", "Attachments:")}</strong>{" "}
-                  {photos.length} {t("صور", "photos")} • {audioUrl ? t("تسجيل صوتي ✓", "Voice note ✓") : t("بدون صوت", "No voice")} • {videoPreview ? t("فيديو ✓", "Video ✓") : t("بدون فيديو", "No video")}
-                </div>
-              </div>
-
-              {submitError && (
-                <div className="card-subtle" style={{ background: "var(--status-danger-bg)", color: "var(--status-danger)", fontWeight: 600 }}>
-                  {submitError}
-                </div>
+    <div className="container page-section" style={{ maxWidth: 820 }}>
+      {/* STAGE 0: CLEAN 2-OPTION ENTRY CHOICE */}
+      {stage === "choose" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          <div style={{ textAlign: "center", paddingBlock: "10px 4px" }}>
+            <h1 className="page-title" style={{ marginBottom: 8 }}>
+              {t("كيف تحب نقدّر حجم شحنتك؟", "How would you like us to assess your shipment?")}
+            </h1>
+            <p className="page-subtitle" style={{ marginInline: "auto" }}>
+              {t(
+                "اختر الطريقة الأريح لك — سواء بالتصوير والصوت مع الذكاء الاصطناعي، أو بحجز موعد معاينة مع فريق أربيلا.",
+                "Choose the easiest path — snap photos/voice with AI dimension detection, or schedule a specialist inspection."
               )}
-
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-outline" onClick={() => setStep(2)}>
-                  {t("السابق", "Back")}
-                </button>
-                <button
-                  type="button"
-                  id="submit-quote-btn"
-                  className="btn btn-primary btn-lg"
-                  disabled={submitting}
-                  onClick={submitQuote}
-                >
-                  <Check size={18} />
-                  <span>
-                    {submitting
-                      ? t("جاري إصدار عرض السعر...", "Submitting Request...")
-                      : items.length > 0
-                      ? t("إصدار عرض السعر الرقمي ورابط واتساب", "Generate Digital Quote & WhatsApp Link")
-                      : t("إرسال الصور/الصوت للحصول على تسعير", "Send Photos/Voice for Quotation")}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Right / Bottom Live Price Estimate Card — ALWAYS interactive, starts at AED 0! */}
-        <aside className="card split-sticky" id="live-price-estimate-card">
-          <div className="card-header">
-            <h3 className="card-title">{t("ملخص القائمة والتسعير الذكي", "Your Shipment Estimate")}</h3>
-            <span className="badge badge-copper mono" id="estimate-volume-badge">{estimate.totalVolumeM3} m³</span>
+            </p>
           </div>
 
-          {/* Inline Quick-Add right inside the Price Estimate card! */}
-          <form onSubmit={handleQuickAddFromSidebar} style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input
-                id="sidebar-quick-item-input"
-                className="input"
-                style={{ flex: 1, padding: "8px 10px", fontSize: "0.86rem" }}
-                value={quickItemName}
-                onChange={(e) => setQuickItemName(e.target.value)}
-                placeholder={t("أضف غرضاً سريعاً هنا (مثال: كنبة، كرتون...)", "Quick add item here (e.g. Sofa, Box...)")}
-              />
-              <button type="submit" id="sidebar-quick-add-btn" className="btn btn-dark btn-sm" aria-label="Add item">
-                <Plus size={15} />
+          <div className="grid-2" style={{ gap: 18 }}>
+            {/* Option 1: AI Helper */}
+            <button
+              type="button"
+              id="choose-ai-path"
+              onClick={() => setStage("ai_capture")}
+              className="card"
+              style={{
+                textAlign: "start",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: 18,
+                padding: 26,
+                borderWidth: 2,
+                borderColor: "var(--brand-copper)",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="action-tile-icon" style={{ background: "var(--brand-copper)", color: "#fff" }}>
+                    <Sparkles size={22} />
+                  </span>
+                  <span className="badge badge-copper">{t("الأسرع • فوري", "Fastest • Instant")}</span>
+                </div>
+                <h2 style={{ margin: 0, fontSize: "1.22rem" }}>
+                  {t("ساعدني بمعرفة أغراضي بالـ AI", "Help me inventory my items with AI")}
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.92rem", color: "var(--ink-secondary)", lineHeight: 1.6 }}>
+                  {t(
+                    "صوّر أغراضك، سجّل فيديو، أو احكيلنا بصوتك — وبمساعدة مرجع قياس بسيط (مثل ورقة A4 أو قنينة ماء) بيستخرج الـ AI القطع والأبعاد التقريبية لتأكدها.",
+                    "Upload photos, a video walkthrough, or a voice note — using an optional scale reference (like an A4 sheet or water bottle), AI detects every item & its approximate dimensions for you to confirm."
+                  )}
+                </p>
+              </div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--brand-copper)" }}>
+                <span>{t("ابدأ الآن بالصور أو الصوت", "Start with Photos, Video or Voice")}</span>
+                <NextArrow size={16} />
+              </div>
+            </button>
+
+            {/* Option 2: Inspector / Video Call Scheduler */}
+            <button
+              type="button"
+              id="choose-inspector-path"
+              onClick={() => setStage("inspector_book")}
+              className="card"
+              style={{
+                textAlign: "start",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: 18,
+                padding: 26,
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="action-tile-icon" style={{ background: "var(--brand-teal-soft)", color: "var(--brand-teal)" }}>
+                    <Calendar size={22} />
+                  </span>
+                  <span className="badge badge-teal">{t("فيديو أو زيارة منزلية", "Video or Home Visit")}</span>
+                </div>
+                <h2 style={{ margin: 0, fontSize: "1.22rem" }}>
+                  {t("احجز موعد معاينة مع خبير أربيلا", "Book an Inspector or Video Survey")}
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.92rem", color: "var(--ink-secondary)", lineHeight: 1.6 }}>
+                  {t(
+                    "تفضّل حدا يعاين البيت؟ احجز مكالمة فيديو سريعة (15 دقيقة) أو زيارة معاين لمنزلك مباشرة من جدول المواعيد المتاح.",
+                    "Prefer a human specialist? Pick a live time slot for a 15-minute video walkthrough or an on-site home visit in the UAE."
+                  )}
+                </p>
+              </div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--brand-teal)" }}>
+                <span>{t("اختر موعداً من الجدول", "Pick an Available Time Slot")}</span>
+                <NextArrow size={16} />
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE A1: CLEAN AI CAPTURE + SCALE REFERENCE CALIBRATION */}
+      {stage === "ai_capture" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStage("choose")}>
+              <BackArrow size={15} /> {t("تغيير الطريقة", "Change Option")}
+            </button>
+            <span className="badge badge-neutral">{t("الخطوة 1 من 3", "Step 1 of 3")}</span>
+          </div>
+
+          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div>
+              <h1 className="page-title" style={{ fontSize: "1.55rem" }}>
+                {t("أرِنا أغراضك — صور، فيديو، أو صوت", "Show Us Your Items — Photos, Video, or Voice")}
+              </h1>
+              <p className="page-subtitle">
+                {t(
+                  "ارفع صورك أو سجّل صوتك، وسيقوم الذكاء الاصطناعي بالتعرف على كل قطعة وحساب أبعادها التقريبية لتراجعها وتأكدها.",
+                  "Add photos, a short video, or a voice note — AI will list every item with estimated dimensions for you to confirm."
+                )}
+              </p>
+            </div>
+
+            {/* Genius Reference Scale Calibration Card */}
+            <div className="card-subtle" style={{ borderInlineStart: "4px solid var(--brand-teal)", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, color: "var(--brand-teal)" }}>
+                <Ruler size={18} />
+                <span>
+                  {t(
+                    "لأبعاد أدق بالنسب والتناسب (اختياري): ضع شيئاً قياسياً بجانب الأثاث قبل التصوير",
+                    "Pro Tip for Accurate Dimensions (Optional): Place a known object beside items before snapping"
+                  )}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {REFERENCE_OPTIONS.map((opt) => {
+                  const active = referenceObject === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      id={`ref-opt-${opt.key}`}
+                      onClick={() => setReferenceObject(opt.key)}
+                      className={`btn btn-sm ${active ? "btn-teal" : "btn-outline"}`}
+                      style={{ padding: "8px 12px" }}
+                    >
+                      <span>{opt.emoji}</span>
+                      <span>{t(opt.ar, opt.en)}</span>
+                      <span style={{ opacity: 0.8, fontSize: "0.75rem" }}>({t(opt.dimsAr, opt.dimsEn)})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Clean 3 Media Capture Tiles */}
+            <div className="grid-3" style={{ gap: 12 }}>
+              <label
+                className="card-subtle"
+                style={{
+                  cursor: "pointer",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  textAlign: "center",
+                  gap: 8,
+                  padding: 18,
+                  border: photos.length ? "2px solid var(--brand-teal)" : "1px dashed var(--border-strong)",
+                }}
+              >
+                <Camera size={24} color="var(--brand-copper)" />
+                <strong>{t("أضف صوراً", "Upload Photos")}</strong>
+                <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                  {photos.length > 0
+                    ? t(`${photos.length} صور مرفقة ✓`, `${photos.length} photo(s) ready ✓`)
+                    : t("كاميرا أو معرض الصور", "Camera or gallery")}
+                </span>
+                <input id="ai-photo-upload" type="file" accept="image/*" multiple hidden onChange={handlePhotosPicked} />
+              </label>
+
+              <label
+                className="card-subtle"
+                style={{
+                  cursor: "pointer",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  textAlign: "center",
+                  gap: 8,
+                  padding: 18,
+                  border: videoFile ? "2px solid var(--brand-teal)" : "1px dashed var(--border-strong)",
+                }}
+              >
+                <Video size={24} color="var(--brand-teal)" />
+                <strong>{t("صوّر فيديو جولة", "Upload Video")}</strong>
+                <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                  {videoFile ? t("تم إرفاق الفيديو ✓", "Video attached ✓") : t("جولة سريعة بالغرف", "Quick room walkthrough")}
+                </span>
+                <input type="file" accept="video/*" hidden onChange={handleVideoPicked} />
+              </label>
+
+              <button
+                type="button"
+                id="ai-voice-btn"
+                onClick={toggleVoiceRecording}
+                className="card-subtle"
+                style={{
+                  cursor: "pointer",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  textAlign: "center",
+                  gap: 8,
+                  padding: 18,
+                  border: isRecording
+                    ? "2px solid var(--status-danger)"
+                    : audioBase64
+                    ? "2px solid var(--brand-teal)"
+                    : "1px dashed var(--border-strong)",
+                }}
+              >
+                {isRecording ? <Square size={24} color="var(--status-danger)" /> : <Mic size={24} color="var(--ink-primary)" />}
+                <strong>
+                  {isRecording ? t("إيقاف التسجيل", "Stop Recording") : t("رسالة صوتية", "Voice Note")}
+                </strong>
+                <span style={{ fontSize: "0.78rem", color: isRecording ? "var(--status-danger)" : "var(--ink-muted)" }}>
+                  {isRecording
+                    ? t("جاري التسجيل الآن...", "Recording live...")
+                    : audioBase64
+                    ? t("تم حفظ الصوت ✓", "Voice recorded ✓")
+                    : t("احكيلنا بالعربي أو EN", "Speak in Arabic or EN")}
+                </span>
               </button>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <select
-                className="select"
-                style={{ flex: 1, padding: "6px 8px", fontSize: "0.8rem" }}
-                value={quickItemSize}
-                onChange={(e) => setQuickItemSize(e.target.value)}
-              >
-                <option value="0.15">{t("صغير (0.15 م³)", "Small (0.15 m³)")}</option>
-                <option value="0.45">{t("متوسط (0.45 م³)", "Medium (0.45 m³)")}</option>
-                <option value="1.2">{t("كبير (1.2 م³)", "Large (1.2 m³)")}</option>
-                <option value="2.1">{t("كبير جداً (2.1 م³)", "XL (2.1 m³)")}</option>
-              </select>
-              <input
-                className="input mono"
-                type="number"
-                min={1}
-                max={99}
-                style={{ width: 64, padding: "6px 8px", fontSize: "0.82rem" }}
-                value={quickItemQty}
-                onChange={(e) => setQuickItemQty(e.target.value)}
-                aria-label="Quantity"
-              />
-            </div>
-          </form>
 
-          {/* Items list or honest empty state */}
-          {items.length === 0 ? (
-            <div
-              className="card-subtle"
-              style={{ textAlign: "center", padding: "18px 12px", marginBottom: 14, fontSize: "0.85rem", color: "var(--ink-secondary)" }}
-            >
-              {t(
-                "قائمتك فارغة حالياً (AED 0). أضف أغراضك هنا أو اشرحها بالصوت والصور لحساب التكلفة فوراً.",
-                "Your list is empty (AED 0). Add your items above or describe them by voice/photos to calculate shipping."
-              )}
-            </div>
-          ) : (
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                  {estimate.totalCount} {t("قطعة", "items")}
-                </span>
+            {/* Live Previews of Attached Photos / Audio / Video */}
+            {photos.length > 0 && (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {photos.map((ph) => (
+                  <div key={ph.id} style={{ position: "relative", width: 86, height: 86 }}>
+                    <img
+                      src={ph.dataUrl}
+                      alt={ph.name}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 10, border: "1px solid var(--border-subtle)" }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
+                      style={{
+                        position: "absolute",
+                        top: -6,
+                        insetInlineEnd: -6,
+                        width: 22,
+                        height: 22,
+                        borderRadius: "50%",
+                        border: "none",
+                        background: "var(--status-danger)",
+                        color: "#fff",
+                        cursor: "pointer",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {audioPreviewUrl && (
+              <div className="card-subtle" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <audio controls src={audioPreviewUrl} style={{ height: 34, flex: 1 }} />
                 <button
                   type="button"
-                  id="clear-all-items-btn"
                   className="btn btn-ghost btn-sm"
-                  style={{ fontSize: "0.76rem", color: "var(--status-danger)", padding: "2px 6px" }}
-                  onClick={() => setItems([])}
+                  onClick={() => {
+                    setAudioPreviewUrl(null);
+                    setAudioBase64(null);
+                  }}
                 >
-                  {t("مسح الكل", "Clear all")}
+                  <X size={15} />
                 </button>
               </div>
-              <div style={{ maxHeight: 240, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
-                {items.map((item) => (
+            )}
+
+            {/* Text Explanation */}
+            <div className="field">
+              <label className="label">
+                {t("أو اوصف أغراضك بكلامك هنا (اختياري مع الصور)", "Or describe your items in text (optional with photos)")}
+              </label>
+              <textarea
+                id="ai-capture-text"
+                className="textarea"
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder={t(
+                  "مثال: عندي غرفة نوم رئيسية وكنبة ثلاثية وطاولة سفرة و6 كراسي و8 كراتين ملابس...",
+                  "e.g. Master bedroom set, 3-seater sofa, dining table with 6 chairs, and 8 cartons..."
+                )}
+              />
+            </div>
+
+            {captureError && (
+              <div className="card-subtle" style={{ background: "var(--status-danger-bg)", color: "var(--status-danger)", fontWeight: 600 }}>
+                {captureError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <button
+                type="button"
+                id="start-ai-analysis-btn"
+                className="btn btn-primary btn-lg"
+                style={{ width: "100%" }}
+                onClick={startAiProcessing}
+              >
+                <Sparkles size={18} />
+                <span>{t("تحليل أغراضي وحساب الأبعاد بالذكاء الاصطناعي", "Analyze My Items & Estimate Dimensions with AI")}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setStage("ai_confirm");
+                  setShowAddManual(true);
+                }}
+              >
+                {t("أو تخطّي الـ AI وإضافة الأغراض يدوياً", "Or skip AI and add items manually")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE A2: CLEAN ANIMATED AI PROCESSING SCREEN */}
+      {stage === "ai_processing" && (
+        <div className="card" style={{ padding: "48px 24px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 20 }}>
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: "50%",
+              background: "var(--brand-copper-soft)",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Loader2 size={32} color="var(--brand-copper)" style={{ animation: "spin 1s linear infinite" }} />
+          </div>
+          <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+
+          <div>
+            <h2 style={{ margin: "0 0 6px" }}>
+              {t("الذكاء الاصطناعي يحلّل شحنتك الآن...", "AI is analyzing your shipment...")}
+            </h2>
+            <p style={{ margin: 0, color: "var(--ink-secondary)", fontSize: "0.92rem" }}>
+              {t("ثوانٍ معدودة لنجهز لك قائمة القطع والأبعاد التقريبية لتأكدها.", "Preparing your detected items and approximate dimensions for confirmation.")}
+            </p>
+          </div>
+
+          <div style={{ width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", gap: 10, textAlign: "start" }}>
+            {[
+              { n: 1, ar: "قراءة الصور، إطارات الفيديو، والتسجيل الصوتي", en: "Reading photos, video frames & voice recording" },
+              {
+                n: 2,
+                ar: `معايرة النسب والتناسب (${REFERENCE_OPTIONS.find((r) => r.key === referenceObject)?.ar})`,
+                en: `Calibrating scale proportions (${REFERENCE_OPTIONS.find((r) => r.key === referenceObject)?.en})`,
+              },
+              { n: 3, ar: "تقدير الأبعاد (سم) والحجم (م³) لكل قطعة", en: "Estimating L×W×H dimensions (cm) & volume (m³)" },
+            ].map((st) => {
+              const done = processingStep > st.n;
+              const active = processingStep === st.n;
+              return (
+                <div
+                  key={st.n}
+                  className="card-subtle"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    borderColor: active ? "var(--brand-copper)" : done ? "var(--status-success)" : "var(--border-subtle)",
+                    opacity: processingStep >= st.n ? 1 : 0.45,
+                  }}
+                >
+                  {done ? (
+                    <CheckCircle2 size={18} color="var(--status-success)" />
+                  ) : (
+                    <Sparkles size={17} color={active ? "var(--brand-copper)" : "var(--ink-muted)"} />
+                  )}
+                  <span style={{ fontWeight: active || done ? 700 : 500, fontSize: "0.9rem" }}>
+                    {t(st.ar, st.en)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* STAGE A3: CLEAN AI CONFIRMATION SCREEN ("انتبهنا عندك 1، 2، 3، 4 — أكّد وعدّل") */}
+      {stage === "ai_confirm" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStage("ai_capture")}>
+              <BackArrow size={15} /> {t("رجوع للصور والصوت", "Back to Photos & Voice")}
+            </button>
+            <span className="badge badge-neutral">{t("الخطوة 2 من 3 — التأكيد", "Step 2 of 3 — Confirm")}</span>
+          </div>
+
+          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <h1 className="page-title" style={{ fontSize: "1.45rem" }}>
+                  {items.length > 0
+                    ? t(`انتبهنا عندك ${items.length} أغراض — أكّدها أو عدّل أبعادها`, `We detected ${items.length} item(s) — confirm or edit`)
+                    : t("أضف الأغراض التي تريد شحنها", "Add the items you want to ship")}
+                </h1>
+                <p className="page-subtitle" style={{ fontSize: "0.88rem" }}>
+                  {t(
+                    "ضع صح على القطع التي ستشحنها، وعدّل الكمية أو الأبعاد (سم) بحرية. أي قطعة تلغيها تُحذف فوراً من التكلفة.",
+                    "Check the items you're shipping and adjust quantity or dimensions (cm). Unchecking immediately updates the total."
+                  )}
+                </p>
+              </div>
+              {aiSource && (
+                <span className="badge badge-teal">
+                  {aiSource === "vercel_ai_gateway" || aiSource === "gemini"
+                    ? t("تحليل AI Vision مباشر ✓", "Live Vision AI ✓")
+                    : t("تحليل ذكي ✓", "Smart Analysis ✓")}
+                </span>
+              )}
+            </div>
+
+            {calibrationNote && (calibrationNote.ar || calibrationNote.en) && (
+              <div className="card-subtle" style={{ background: "var(--brand-teal-soft)", color: "var(--brand-teal)", fontSize: "0.86rem", fontWeight: 600 }}>
+                <Ruler size={15} style={{ display: "inline", verticalAlign: "middle", marginInlineEnd: 6 }} />
+                {t(calibrationNote.ar, calibrationNote.en)}
+              </div>
+            )}
+
+            {aiTranscript && (
+              <div className="card-subtle" style={{ fontSize: "0.86rem" }}>
+                <strong>{t("تفريغ رسالتك الصوتية:", "Voice transcript:")}</strong> {aiTranscript}
+              </div>
+            )}
+
+            {/* Numbered Confirmable Items List */}
+            {items.length === 0 ? (
+              <div className="card-subtle" style={{ textAlign: "center", padding: 24, color: "var(--ink-secondary)" }}>
+                {t("لا توجد أغراض مضافة بعد (التكلفة AED 0). أضف غرضاً أدناه.", "No items added yet (AED 0). Add an item below.")}
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {items.map((item, idx) => (
                   <div
                     key={item.id}
+                    className="card-subtle"
                     style={{
+                      border: item.selected ? "1.5px solid var(--brand-teal)" : "1px solid var(--border-subtle)",
+                      opacity: item.selected ? 1 : 0.55,
                       display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      background: "var(--bg-subtle)",
-                      fontSize: "0.85rem",
+                      flexDirection: "column",
+                      gap: 10,
                     }}
                   >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>{t(item.nameAr, item.nameEn)}</div>
-                      <div className="mono" style={{ fontSize: "0.74rem", color: "var(--ink-muted)" }}>
-                        {(item.volumeM3 * item.quantity).toFixed(2)} m³
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 200px", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={item.selected}
+                          onChange={(e) => updateItemField(item.id, { selected: e.target.checked })}
+                          style={{ width: 18, height: 18 }}
+                        />
+                        <span className="badge badge-neutral mono">{idx + 1}</span>
+                        <input
+                          className="input"
+                          style={{ padding: "6px 10px", fontWeight: 700, fontSize: "0.94rem" }}
+                          value={lang === "ar" ? item.nameAr : item.nameEn}
+                          onChange={(e) =>
+                            updateItemField(item.id, { nameAr: e.target.value, nameEn: e.target.value })
+                          }
+                        />
+                      </label>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: "3px 9px" }}
+                          onClick={() => updateItemField(item.id, { quantity: Math.max(1, item.quantity - 1) })}
+                        >
+                          −
+                        </button>
+                        <span className="mono" style={{ minWidth: 22, textAlign: "center", fontWeight: 800 }}>
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: "3px 9px" }}
+                          onClick={() => updateItemField(item.id, { quantity: item.quantity + 1 })}
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setItems((prev) => prev.filter((x) => x.id !== item.id))}
+                          aria-label="Delete item"
+                        >
+                          <Trash2 size={15} />
+                        </button>
                       </div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ padding: "2px 8px" }}
-                        onClick={() => updateQty(item.id, -1)}
-                      >
-                        −
-                      </button>
-                      <span className="mono" style={{ minWidth: 18, textAlign: "center", fontWeight: 700 }}>
-                        {item.quantity}
+
+                    {/* Editable L × W × H (cm) Dimensions + Auto Volume */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: "0.82rem" }}>
+                      <span style={{ color: "var(--ink-muted)", fontWeight: 600 }}>
+                        {t("الأبعاد التقريبية (سم):", "Est. Dimensions (cm):")}
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ padding: "2px 8px" }}
-                        onClick={() => updateQty(item.id, 1)}
-                      >
-                        +
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: 4 }}
-                        onClick={() => updateQty(item.id, -item.quantity)}
-                        aria-label="Remove item"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <input
+                        className="input mono"
+                        type="number"
+                        style={{ width: 66, padding: "4px 6px", fontSize: "0.8rem" }}
+                        value={item.lengthCm || 80}
+                        onChange={(e) => updateItemField(item.id, { lengthCm: Number(e.target.value) })}
+                        aria-label="Length cm"
+                      />
+                      <span>×</span>
+                      <input
+                        className="input mono"
+                        type="number"
+                        style={{ width: 66, padding: "4px 6px", fontSize: "0.8rem" }}
+                        value={item.widthCm || 60}
+                        onChange={(e) => updateItemField(item.id, { widthCm: Number(e.target.value) })}
+                        aria-label="Width cm"
+                      />
+                      <span>×</span>
+                      <input
+                        className="input mono"
+                        type="number"
+                        style={{ width: 66, padding: "4px 6px", fontSize: "0.8rem" }}
+                        value={item.heightCm || 70}
+                        onChange={(e) => updateItemField(item.id, { heightCm: Number(e.target.value) })}
+                        aria-label="Height cm"
+                      />
+                      <span className="badge badge-copper mono">
+                        {(item.volumeM3 * item.quantity).toFixed(2)} m³
+                      </span>
+                      {item.dismantleRequired && <span className="badge badge-info">{t("يحتاج فك", "Dismantle")}</span>}
+                      {item.fragile && <span className="badge badge-warn">{t("قابل للكسر", "Fragile")}</span>}
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+
+            {/* AI Contextual Questions */}
+            {aiQuestions.length > 0 && (
+              <div className="card-subtle" style={{ fontSize: "0.85rem" }}>
+                <strong style={{ display: "block", marginBottom: 4 }}>{t("ملاحظات سريعة من الـ AI:", "Quick AI Checks:")}</strong>
+                <ul style={{ margin: 0, paddingInlineStart: 18, color: "var(--ink-secondary)" }}>
+                  {aiQuestions.map((q, i) => (
+                    <li key={i}>{t(q.questionAr, q.questionEn)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Add Missing Item Button / Inline Drawer */}
+            <div>
+              <button
+                type="button"
+                id="toggle-add-manual-btn"
+                className="btn btn-outline btn-sm"
+                onClick={() => setShowAddManual((v) => !v)}
+              >
+                <Plus size={15} /> {t("أضف غرضاً إضافياً لم يظهر", "Add another item")}
+              </button>
+
+              {showAddManual && (
+                <div className="card-subtle" style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+                  <form onSubmit={addManualItem} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    <div className="field-grid">
+                      <input
+                        id="manual-item-name"
+                        className="input"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        placeholder={t("اسم الغرض (مثال: طاولة، كرتون، دراجة...)", "Item name (e.g. Table, Carton, Bike...)")}
+                        required
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={1}
+                        value={newQty}
+                        onChange={(e) => setNewQty(e.target.value)}
+                        placeholder={t("الكمية", "Qty")}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: "0.82rem" }}>
+                      <span>{t("الأبعاد (سم):", "Dims (cm):")}</span>
+                      <input className="input mono" style={{ width: 72 }} type="number" value={newL} onChange={(e) => setNewL(e.target.value)} placeholder="L" />
+                      <span>×</span>
+                      <input className="input mono" style={{ width: 72 }} type="number" value={newW} onChange={(e) => setNewW(e.target.value)} placeholder="W" />
+                      <span>×</span>
+                      <input className="input mono" style={{ width: 72 }} type="number" value={newH} onChange={(e) => setNewH(e.target.value)} placeholder="H" />
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <input type="checkbox" checked={newDismantle} onChange={(e) => setNewDismantle(e.target.checked)} />
+                        {t("فك", "Dismantle")}
+                      </label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <input type="checkbox" checked={newFragile} onChange={(e) => setNewFragile(e.target.checked)} />
+                        {t("قابل للكسر", "Fragile")}
+                      </label>
+                    </div>
+                    <button type="submit" id="manual-item-submit" className="btn btn-dark btn-sm" style={{ width: "fit-content" }}>
+                      <Plus size={14} /> {t("إضافة للقائمة", "Add to List")}
+                    </button>
+                  </form>
+
+                  <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
+                    <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: 6 }}>
+                      {t("أو إضافة سريعة بنقرة واحدة:", "Or one-tap quick add:")}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {QUICK_ROOM_CHIPS.map((chip) => (
+                        <button
+                          key={chip.nameEn}
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() =>
+                            setItems((prev) => [
+                              ...prev,
+                              { ...chip, id: `chip-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, quantity: 1, selected: true },
+                            ])
+                          }
+                        >
+                          + {t(chip.nameAr, chip.nameEn)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Clean Illustrative Arabella Pricing Card — Strictly AED 0 when empty */}
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">{t("التقدير المبدئي — أسعار أربيلا", "Illustrative Estimate — Arabella Rates")}</h2>
+                <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>
+                  {t(
+                    "أسعار مبدئية استرشادية — يتم اعتماد التسعير النهائي حسب لائحة أسعار أربيلا.",
+                    "Indicative estimate — final pricing follows Arabella's official rate card."
+                  )}
+                </div>
+              </div>
+              <span className="badge badge-copper mono" id="confirm-volume-badge">{estimate.totalVolumeM3} m³</span>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.92rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--ink-secondary)" }}>{t("النقل البري (الإمارات ← الأردن)", "Cross-Border Transport")}</span>
+                <span className="mono">AED {estimate.transportationAed.toLocaleString()}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--ink-secondary)" }}>{t("التغليف الاحترافي", "Packing")}</span>
+                <span className="mono">AED {estimate.packingAed.toLocaleString()}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--ink-secondary)" }}>{t("فك الأثاث", "Dismantling")}</span>
+                <span className="mono">AED {estimate.dismantlingAed.toLocaleString()}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--ink-secondary)" }}>{t("التوصيل داخل الأردن", "Delivery in Jordan")}</span>
+                <span className="mono">AED {estimate.jordanDeliveryAed.toLocaleString()}</span>
+              </div>
+              <div
+                style={{
+                  borderTop: "2px solid var(--ink-primary)",
+                  paddingTop: 10,
+                  marginTop: 4,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                }}
+              >
+                <strong>{t("الإجمالي التقديري", "Estimated Total")}</strong>
+                <div style={{ textAlign: "end" }}>
+                  <div id="estimate-total-aed" className="mono" style={{ fontSize: "1.35rem", fontWeight: 800, color: "var(--brand-copper)" }}>
+                    AED {estimate.totalAed.toLocaleString()}
+                  </div>
+                  <div className="mono" style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>
+                    ≈ JOD {estimate.totalJod.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="confirm-items-next-btn"
+              className="btn btn-primary btn-lg"
+              style={{ marginTop: 16, width: "100%" }}
+              onClick={() => setStage("ai_route")}
+            >
+              <span>{t("تأكيد القائمة والمتابعة لتفاصيل الشحن", "Confirm List & Enter Route Details")}</span>
+              <NextArrow size={17} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE A4: CLEAN ROUTE & CONTACT DETAILS */}
+      {stage === "ai_route" && (
+        <form className="card" onSubmit={submitFinalQuote} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStage("ai_confirm")}>
+              <BackArrow size={15} /> {t("رجوع للقائمة", "Back to Items")}
+            </button>
+            <span className="badge badge-neutral">{t("الخطوة 3 من 3 — تفاصيل التواصل", "Step 3 of 3 — Route & Contact")}</span>
+          </div>
+
+          <h1 className="page-title" style={{ fontSize: "1.45rem" }}>
+            {t("أين الاستلام وإلى أين الشحن؟", "Where are we picking up & delivering?")}
+          </h1>
+
+          <div className="field-grid">
+            <div className="field">
+              <label className="label">{t("الإمارة (الإمارات)", "Origin Emirate (UAE)")}</label>
+              <select className="select" value={originEmirate} onChange={(e) => setOriginEmirate(e.target.value)}>
+                <option value="Dubai">Dubai — دبي</option>
+                <option value="Abu Dhabi">Abu Dhabi — أبوظبي</option>
+                <option value="Sharjah">Sharjah — الشارقة</option>
+                <option value="Ajman">Ajman — عجمان</option>
+                <option value="Al Ain">Al Ain — العين</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="label">{t("المدينة في الأردن", "Destination City (Jordan)")}</label>
+              <select className="select" value={destinationCity} onChange={(e) => setDestinationCity(e.target.value)}>
+                <option value="Amman">Amman — عمّان</option>
+                <option value="Zarqa">Zarqa — الزرقاء</option>
+                <option value="Irbid">Irbid — إربد</option>
+                <option value="Aqaba">Aqaba — العقبة</option>
+              </select>
+            </div>
+
+            <div className="field field-full">
+              <label className="label">{t("عنوان الاستلام", "Pickup Address")}</label>
+              <input className="input" value={pickupAddress} onChange={(e) => setPickupAddress(e.target.value)} placeholder={t("دبي مارينا، برج / فيلا...", "Dubai Marina, tower / villa...")} />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("اسم المرسل", "Sender Name")}</label>
+              <input className="input" value={senderName} onChange={(e) => setSenderName(e.target.value)} required placeholder={t("الاسم الكامل", "Full name")} />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("جوال المرسل (واتساب)", "Sender Mobile (WhatsApp)")}</label>
+              <input className="input mono" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} required />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("اسم المستلم بالأردن (إن كان مختلفاً)", "Recipient Name (Jordan)")}</label>
+              <input className="input" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder={t("اختياري", "Optional")} />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("جوال المستلم بالأردن", "Recipient Mobile (Jordan)")}</label>
+              <input className="input mono" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("تاريخ الشحن المفضّل", "Preferred Date")}</label>
+              <input type="date" className="input" value={preferredDate} onChange={(e) => setPreferredDate(e.target.value)} />
+            </div>
+
+            <div className="field">
+              <label className="label">{t("منطقة التسليم بالأردن (اختياري)", "Jordan Delivery Area")}</label>
+              <input className="input" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder={t("عبدون، خلدا، دابوق...", "Abdoun, Khalda, Dabouq...")} />
+            </div>
+          </div>
+
+          <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: "0.9rem" }}>
+            <input type="checkbox" checked={includePacking} onChange={(e) => setIncludePacking(e.target.checked)} />
+            <span>{t("تضمين التغليف الاحترافي الكامل", "Include full professional packing")}</span>
+          </label>
+
+          <button type="submit" id="submit-quote-btn" className="btn btn-primary btn-lg" disabled={submittingQuote}>
+            <Check size={18} />
+            <span>
+              {submittingQuote
+                ? t("جاري إصدار عرض السعر...", "Generating Quote...")
+                : t(`إصدار عرض السعر الرقمي (AED ${estimate.totalAed.toLocaleString()})`, `Generate Digital Quote (AED ${estimate.totalAed.toLocaleString()})`)}
+            </span>
+          </button>
+        </form>
+      )}
+
+      {/* STAGE B1: OPTION 2 — BOOK INSPECTOR OR VIDEO SURVEY (CONNECTED TO SCHEDULE API) */}
+      {stage === "inspector_book" && (
+        <form className="card" onSubmit={submitInspectionBooking} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStage("choose")}>
+              <BackArrow size={15} /> {t("رجوع للخيارات", "Back to Options")}
+            </button>
+            <span className="badge badge-teal">{t("جدول المواعيد المباشر • API Ready", "Live Schedule • API Ready")}</span>
+          </div>
+
+          <div>
+            <h1 className="page-title" style={{ fontSize: "1.5rem" }}>
+              {t("احجز موعد معاينة مع فريق أربيلا", "Schedule Your Inspection or Video Survey")}
+            </h1>
+            <p className="page-subtitle">
+              {t(
+                "اختر مكالمة فيديو سريعة أو زيارة معاين لمنزلك — المواعيد المتاحة محدثة لحظياً ومربوطة بجدول أربيلا.",
+                "Choose a 15-minute video walkthrough or an on-site home surveyor — live slots synced with Arabella's schedule."
+              )}
+            </p>
+          </div>
+
+          {/* Toggle Video Call vs Home Visit */}
+          <div className="grid-2" style={{ gap: 10 }}>
+            <button
+              type="button"
+              id="inspect-mode-video"
+              onClick={() => setInspectMode("video_call")}
+              className="card-subtle"
+              style={{
+                cursor: "pointer",
+                textAlign: "start",
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                border: inspectMode === "video_call" ? "2px solid var(--brand-teal)" : "1px solid var(--border-subtle)",
+              }}
+            >
+              <Video size={22} color="var(--brand-teal)" />
+              <div>
+                <strong>{t("مكالمة فيديو (15 دقيقة)", "Video Call Survey (15 min)")}</strong>
+                <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>{t("عبر واتساب فيديو — فوري ومجاني", "WhatsApp video — fast & free")}</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              id="inspect-mode-home"
+              onClick={() => setInspectMode("home_visit")}
+              className="card-subtle"
+              style={{
+                cursor: "pointer",
+                textAlign: "start",
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                border: inspectMode === "home_visit" ? "2px solid var(--brand-copper)" : "1px solid var(--border-subtle)",
+              }}
+            >
+              <Home size={22} color="var(--brand-copper)" />
+              <div>
+                <strong>{t("زيارة معاين للمنزل", "On-Site Home Visit")}</strong>
+                <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>{t("مندوب أربيلا يزور موقعك بالإمارات", "Arabella specialist visits your home")}</div>
+              </div>
+            </button>
+          </div>
+
+          {/* Date Picker Strip */}
+          <div>
+            <div className="label" style={{ marginBottom: 8 }}>{t("1. اختر اليوم", "1. Select Date")}</div>
+            <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+              {availability.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(d.date);
+                    const free = d.slots.find((s) => s.available);
+                    setSelectedSlot(free ? free.time : "");
+                  }}
+                  className={`btn btn-sm mono ${selectedDate === d.date ? "btn-dark" : "btn-outline"}`}
+                >
+                  {d.date}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Time Slot Grid */}
+          {selectedDayObj && (
+            <div>
+              <div className="label" style={{ marginBottom: 8 }}>{t("2. اختر الوقت المتاح", "2. Select Available Time Slot")}</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {selectedDayObj.slots.map((slot) => (
+                  <button
+                    key={slot.time}
+                    type="button"
+                    disabled={!slot.available}
+                    onClick={() => setSelectedSlot(slot.time)}
+                    className={`btn btn-sm mono ${selectedSlot === slot.time ? "btn-primary" : "btn-outline"}`}
+                  >
+                    <Clock size={14} />
+                    <span>{slot.time}</span>
+                    {!slot.available && <span>({t("محجوز", "Booked")})</span>}
+                  </button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Transparent Pricing Lines — Strictly 0 when empty! */}
-          <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: "0.9rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ color: "var(--ink-secondary)" }}>{t("النقل البري (الإمارات ← الأردن)", "Cross-Border Transport")}</span>
-              <span className="mono">AED {estimate.transportationAed.toLocaleString()}</span>
+          <div className="field-grid">
+            <div className="field">
+              <label className="label">{t("الاسم", "Your Name")}</label>
+              <input id="inspect-name" className="input" value={inspectName} onChange={(e) => setInspectName(e.target.value)} required placeholder={t("الاسم الكامل", "Full name")} />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ color: "var(--ink-secondary)" }}>{t("التغليف الاحترافي", "Packing")}</span>
-              <span className="mono">AED {estimate.packingAed.toLocaleString()}</span>
+            <div className="field">
+              <label className="label">{t("رقم الواتساب", "WhatsApp Mobile")}</label>
+              <input id="inspect-phone" className="input mono" value={inspectPhone} onChange={(e) => setInspectPhone(e.target.value)} required />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ color: "var(--ink-secondary)" }}>{t("فك الأثاث", "Dismantling")}</span>
-              <span className="mono">AED {estimate.dismantlingAed.toLocaleString()}</span>
+            <div className="field">
+              <label className="label">{t("الإمارة", "Emirate")}</label>
+              <select className="select" value={inspectEmirate} onChange={(e) => setInspectEmirate(e.target.value)}>
+                <option value="Dubai">Dubai — دبي</option>
+                <option value="Abu Dhabi">Abu Dhabi — أبوظبي</option>
+                <option value="Sharjah">Sharjah — الشارقة</option>
+                <option value="Ajman">Ajman — عجمان</option>
+              </select>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ color: "var(--ink-secondary)" }}>{t("التوصيل داخل الأردن", "Delivery in Jordan")}</span>
-              <span className="mono">AED {estimate.jordanDeliveryAed.toLocaleString()}</span>
+            <div className="field">
+              <label className="label">{t("المنطقة / العنوان", "Area / Community")}</label>
+              <input className="input" value={inspectArea} onChange={(e) => setInspectArea(e.target.value)} placeholder={t("دبي مارينا، المرابع العربية...", "Dubai Marina, Arabian Ranches...")} />
             </div>
-
-            <div
-              style={{
-                borderTop: "2px solid var(--ink-primary)",
-                paddingTop: 10,
-                marginTop: 4,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-              }}
-            >
-              <span style={{ fontWeight: 700 }}>{t("الإجمالي التقديري", "Estimated Total")}</span>
-              <div style={{ textAlign: "end" }}>
-                <div
-                  id="estimate-total-aed"
-                  className="mono"
-                  style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--brand-copper)" }}
-                >
-                  AED {estimate.totalAed.toLocaleString()}
-                </div>
-                <div className="mono" style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>
-                  ≈ JOD {estimate.totalJod.toLocaleString()}
-                </div>
-              </div>
+            <div className="field field-full">
+              <label className="label">{t("ملاحظة سريعة (اختياري)", "Quick Notes (Optional)")}</label>
+              <input className="input" value={inspectNotes} onChange={(e) => setInspectNotes(e.target.value)} placeholder={t("مثلاً: شقة غرفتين وصالة بدنا نشحنها للأردن", "e.g. 2BR apartment moving to Amman")} />
             </div>
           </div>
 
-          {step !== 3 && hasAnythingToSubmit && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ marginTop: 14, width: "100%" }}
-              onClick={() => setStep(step === 1 ? 2 : 3)}
-            >
-              {step === 1 ? t("التالي: أدخل المسار والهاتف", "Next: Enter Route & Phone") : t("التالي: تأكيد وإرسال", "Next: Confirm & Send")}
-            </button>
+          {bookingError && (
+            <div className="card-subtle" style={{ background: "var(--status-danger-bg)", color: "var(--status-danger)", fontWeight: 600 }}>
+              {bookingError}
+            </div>
           )}
-        </aside>
-      </div>
+
+          <button type="submit" id="confirm-inspection-btn" className="btn btn-primary btn-lg" disabled={bookingLoading}>
+            <Calendar size={18} />
+            <span>
+              {bookingLoading
+                ? t("جاري تأكيد الموعد...", "Booking Appointment...")
+                : t("تأكيد حجز موعد المعاينة", "Confirm Inspection Appointment")}
+            </span>
+          </button>
+        </form>
+      )}
+
+      {/* STAGE B2: INSPECTION BOOKING CONFIRMED */}
+      {stage === "inspector_done" && confirmedBooking && (
+        <div className="card" style={{ textAlign: "center", padding: "36px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
+          <CheckCircle2 size={48} color="var(--status-success)" />
+          <div>
+            <span className="badge badge-success mono">{confirmedBooking.id}</span>
+            <h1 className="page-title" style={{ fontSize: "1.6rem", marginTop: 8 }}>
+              {t("تم تأكيد موعد المعاينة بنجاح!", "Your Inspection is Confirmed!")}
+            </h1>
+            <p className="page-subtitle" style={{ marginInline: "auto" }}>
+              {confirmedBooking.mode === "video_call"
+                ? t("سيتواصل معك خبير أربيلا عبر مكالمة واتساب فيديو في الموعد المحدد.", "An Arabella specialist will call you on WhatsApp Video at the scheduled time.")
+                : t("سيزورك مندوب المعاينة في الموقع المحدد لقياس الأثاث وإصدار السعر النهائي.", "An Arabella surveyor will visit your address to inspect & measure your shipment.")}
+            </p>
+          </div>
+
+          <div className="card-subtle" style={{ width: "100%", maxWidth: 460, textAlign: "start", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div><strong>{t("التاريخ والوقت:", "Date & Time:")}</strong> <span className="mono">{confirmedBooking.date} • {confirmedBooking.timeSlot}</span></div>
+            <div><strong>{t("النوع:", "Mode:")}</strong> {confirmedBooking.mode === "video_call" ? t("مكالمة فيديو", "Video Call") : t("زيارة منزلية", "Home Visit")}</div>
+            <div><strong>{t("الموقع:", "Location:")}</strong> {confirmedBooking.emirate} {confirmedBooking.area}</div>
+            <div><strong>{t("العميل:", "Customer:")}</strong> {confirmedBooking.customerName} (<span className="mono">{confirmedBooking.customerPhone}</span>)</div>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+            <button type="button" className="btn btn-dark" onClick={() => downloadIcsFile(confirmedBooking)}>
+              <Download size={16} /> {t("إضافة إلى التقويم (.ics)", "Add to Calendar (.ics)")}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => setStage("choose")}>
+              {t("حجز أو تسعير آخر", "Start Another Request")}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
